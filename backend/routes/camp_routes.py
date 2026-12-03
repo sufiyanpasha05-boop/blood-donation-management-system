@@ -152,7 +152,12 @@ def create_camp():
                     "http://127.0.0.1:5002"
                 ).rstrip("/")
 
-                response_link = f"{backend_url}/api/camps/respond/{token}"
+                frontend_url = os.getenv(
+                    "FRONTEND_URL",
+                    "https://raktasahay.vercel.app"
+                ).rstrip("/")
+
+                response_link = f"{frontend_url}/camp/respond/{token}"
 
                 subject = f"RaktaSahay Donation Camp - {camp_name}"
 
@@ -424,6 +429,102 @@ def update_camp_status(camp_id):
             conn.rollback()
         return jsonify({
             "message": "Failed to update camp status"
+        }), 500
+
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
+@camp_bp.route("/respond/<token>", methods=["GET"])
+def get_camp_response_details(token):
+
+    token_hash = hashlib.sha256(
+        token.encode("utf-8")
+    ).hexdigest()
+
+    conn = None
+    cursor = None
+
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+
+        cursor.execute("""
+            SELECT
+                n.response,
+                n.token_expires_at,
+                n.token_used_at,
+                dc.camp_name,
+                dc.description,
+                dc.camp_date,
+                dc.start_time,
+                dc.end_time,
+                dc.venue,
+                dc.status AS camp_status,
+                bb.name AS blood_bank_name
+            FROM notifications n
+            JOIN donation_camps dc
+                ON n.camp_id = dc.camp_id
+            JOIN blood_bank bb
+                ON dc.blood_bank_id = bb.blood_bank_id
+            WHERE n.response_token_hash = %s
+              AND n.notification_type = 'Donation Camp'
+        """, (token_hash,))
+
+        camp = cursor.fetchone()
+
+        if not camp:
+            return jsonify({
+                "message": "Invalid response link"
+            }), 404
+
+        if (
+            camp["response"] != "Pending"
+            or camp["token_used_at"] is not None
+        ):
+            return jsonify({
+                "message": "You have already responded"
+            }), 409
+
+        if camp["camp_status"] != "Scheduled":
+            return jsonify({
+                "message": "Camp is not active"
+            }), 409
+
+        if camp["camp_date"] < date.today():
+            return jsonify({
+                "message": "Camp date has passed"
+            }), 409
+
+        now_utc = datetime.now(
+            timezone.utc
+        ).replace(tzinfo=None)
+
+        if (
+            camp["token_expires_at"] is None
+            or camp["token_expires_at"] <= now_utc
+        ):
+            return jsonify({
+                "message": "Response link expired"
+            }), 410
+
+        return jsonify({
+            "camp_name": camp["camp_name"],
+            "description": camp["description"],
+            "blood_bank": camp["blood_bank_name"],
+            "camp_date": str(camp["camp_date"]),
+            "start_time": str(camp["start_time"]),
+            "end_time": str(camp["end_time"]),
+            "venue": camp["venue"],
+            "response": camp["response"]
+        }), 200
+
+    except Exception:
+        return jsonify({
+            "message": "Failed to load camp details"
         }), 500
 
     finally:

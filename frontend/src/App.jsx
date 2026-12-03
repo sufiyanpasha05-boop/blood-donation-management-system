@@ -14,6 +14,7 @@ import HospitalDashboard from "./pages/HospitalDashboard";
 import BloodBankDashboard from "./pages/BloodBankDashboard";
 import DonorRegister from "./pages/DonorRegister";
 import DonorResponse from "./pages/DonorResponse";
+import CampResponse from "./pages/CampResponse";
 
 function Home() {
   const [message, setMessage] = useState("");
@@ -130,6 +131,10 @@ function App() {
       <Route
         path="/donor/respond/:token"
         element={<DonorResponse />}
+      />
+      <Route
+        path="/camp/respond/:token"
+        element={<CampResponse />}
       />
 
       {/* Admin Dashboard */}

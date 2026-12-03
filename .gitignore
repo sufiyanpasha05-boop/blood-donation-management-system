@@ -30,3 +30,8 @@ backend/test_email.py
 backend/package.json
 backend/package-lock.json
 backend/hash_seed_passwords.py
+
+# Gmail OAuth credentials - never upload
+backend/gmail_credentials.json
+backend/gmail_token.json
+backend/.env
