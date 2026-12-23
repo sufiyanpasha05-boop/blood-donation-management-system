@@ -30,6 +30,20 @@ export default function HospitalDashboard() {
   const [bloodGroup, setBloodGroup] = useState("");
   const [urgency, setUrgency] = useState("Normal");
   const [description, setDescription] = useState("");
+  // Patient details
+  const [patientName, setPatientName] = useState("");
+  const [patientAge, setPatientAge] = useState("");
+  const [patientGender, setPatientGender] = useState("");
+  const [department, setDepartment] = useState("");
+  const [doctorName, setDoctorName] = useState("");
+  const [requesterName, setRequesterName] = useState("");
+  const [requesterDesignation, setRequesterDesignation] = useState("");
+  const [requesterPhone, setRequesterPhone] = useState("");
+  const [unitsRequired, setUnitsRequired] = useState("1");
+  const [emergencyReason, setEmergencyReason] = useState("");
+
+  // Doctor prescription
+  const [prescription, setPrescription] = useState(null);
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -101,11 +115,27 @@ export default function HospitalDashboard() {
     setSubmitting(true);
 
     try {
-        const result = await createEmergencyRequest(
-        bloodGroup,
-        urgency,
-        description
-        );
+        const formData = new FormData();
+
+        formData.append("blood_group", bloodGroup);
+        formData.append("urgency", urgency);
+        formData.append("description", description);
+
+        formData.append("patient_name", patientName);
+        formData.append("patient_age", patientAge);
+        formData.append("patient_gender", patientGender);
+        formData.append("department", department);
+        formData.append("doctor_name", doctorName);
+
+        formData.append("requester_name", requesterName);
+        formData.append("requester_designation", requesterDesignation);
+        formData.append("requester_phone", requesterPhone);
+
+        formData.append("units_required", unitsRequired);
+        formData.append("emergency_reason", emergencyReason);
+        formData.append("prescription", prescription);
+
+        const result = await createEmergencyRequest(formData);
 
         // Request has successfully been created
         setSuccess(
@@ -116,6 +146,19 @@ export default function HospitalDashboard() {
         setBloodGroup("");
         setUrgency("Normal");
         setDescription("");
+        setPatientName("");
+        setPatientAge("");
+        setPatientGender("");
+        setDepartment("");
+        setDoctorName("");
+        setRequesterName("");
+        setRequesterDesignation("");
+        setRequesterPhone("");
+        setUnitsRequired("1");
+        setEmergencyReason("");
+        setPrescription(null);
+
+        e.target.reset();
         setActivePage("requests");
 
         // Refresh dashboard separately
@@ -598,94 +641,248 @@ const handleViewDonors = async (request) => {
                       style={{ maxWidth: "650px" }}
                     >
                       <div className="card-body p-4">
-                        <form onSubmit={handleCreateRequest}>
-                          <div className="mb-3">
-                            <label className="form-label fw-semibold">
-                              Required Blood Group
-                            </label>
 
-                            <select
-                              className="form-select"
-                              value={bloodGroup}
-                              onChange={(e) =>
-                                setBloodGroup(e.target.value)
-                              }
-                              required
-                            >
-                              <option value="">
-                                Select blood group
+                      <form onSubmit={handleCreateRequest}>
+                        {/* Blood Group */}
+                        <div className="mb-3">
+                          <label className="form-label fw-semibold">
+                            Required Blood Group
+                          </label>
+
+                          <select
+                            className="form-select"
+                            value={bloodGroup}
+                            onChange={(e) => setBloodGroup(e.target.value)}
+                            required
+                          >
+                            <option value="">Select blood group</option>
+                            {bloodGroups.map((group) => (
+                              <option key={group} value={group}>
+                                {group}
                               </option>
+                            ))}
+                          </select>
+                        </div>
 
-                              {bloodGroups.map((group) => (
-                                <option key={group} value={group}>
-                                  {group}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
+                        {/* Urgency */}
+                        <div className="mb-4">
+                          <label className="form-label fw-semibold">
+                            Urgency Level
+                          </label>
 
-                          <div className="mb-3">
-                            <label className="form-label fw-semibold">
-                              Urgency Level
-                            </label>
+                          <select
+                            className="form-select"
+                            value={urgency}
+                            onChange={(e) => setUrgency(e.target.value)}
+                            required
+                          >
+                            {urgencyLevels.map((level) => (
+                              <option key={level} value={level}>
+                                {level}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
 
-                            <select
-                              className="form-select"
-                              value={urgency}
-                              onChange={(e) =>
-                                setUrgency(e.target.value)
-                              }
-                            >
-                              {urgencyLevels.map((level) => (
-                                <option key={level} value={level}>
-                                  {level}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
+                        {/* Patient Details */}
+                        <h5 className="fw-bold mb-3">Patient Details</h5>
 
                         <div className="mb-3">
-                        <label className="form-label fw-semibold">
-                            Emergency Description (Optional)
-                        </label>
-
-                        <textarea
+                          <label className="form-label">Patient Name *</label>
+                          <input
                             className="form-control"
-                            rows={4}
-                            maxLength={500}
-                            placeholder="Briefly describe the emergency blood requirement..."
-                            value={description}
-                            onChange={(e) => setDescription(e.target.value)}
-                        />
-
-                        <div className="d-flex justify-content-between mt-1">
-                            <small className="text-secondary">
-                            Avoid patient names and sensitive medical information.
-                            </small>
-                            <small className="text-secondary">
-                            {description.length}/500
-                            </small>
-                        </div>
+                            type="text"
+                            placeholder="Enter patient name"
+                            value={patientName}
+                            onChange={(e) => setPatientName(e.target.value)}
+                            required
+                          />
                         </div>
 
-                          <div className="alert alert-info">
-                            <i className="bi bi-info-circle me-2"></i>
-                            Hospital location is taken automatically
-                            from your registered profile. Eligible
-                            donors within 5 km will be matched.
+                        <div className="row">
+                          <div className="col-md-6 mb-3">
+                            <label className="form-label">Patient Age *</label>
+                            <input
+                              className="form-control"
+                              type="number"
+                              min="0"
+                              max="120"
+                              placeholder="Age"
+                              value={patientAge}
+                              onChange={(e) => setPatientAge(e.target.value)}
+                              required
+                            />
                           </div>
 
-                          <button
-                            type="submit"
-                            className="btn text-white w-100 py-2"
-                            style={{ backgroundColor: "#c8102e" }}
-                            disabled={submitting}
-                          >
-                            {submitting
-                              ? "Creating Request..."
-                              : "Create Emergency Request"}
-                          </button>
-                        </form>
+                          <div className="col-md-6 mb-3">
+                            <label className="form-label">Gender *</label>
+                            <select
+                              className="form-select"
+                              value={patientGender}
+                              onChange={(e) => setPatientGender(e.target.value)}
+                              required
+                            >
+                              <option value="">Select Gender</option>
+                              <option value="Male">Male</option>
+                              <option value="Female">Female</option>
+                              <option value="Other">Other</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <div className="mb-3">
+                          <label className="form-label">Department</label>
+                          <input
+                            className="form-control"
+                            type="text"
+                            placeholder="Enter department"
+                            value={department}
+                            onChange={(e) => setDepartment(e.target.value)}
+                          />
+                        </div>
+
+                        <div className="mb-3">
+                          <label className="form-label">Doctor Name *</label>
+                          <input
+                            className="form-control"
+                            type="text"
+                            placeholder="Enter doctor name"
+                            value={doctorName}
+                            onChange={(e) => setDoctorName(e.target.value)}
+                            required
+                          />
+                        </div>
+
+                        <div className="mb-3">
+                          <label className="form-label">Units Required *</label>
+                          <input
+                            className="form-control"
+                            type="number"
+                            min="1"
+                            placeholder="Number of units"
+                            value={unitsRequired}
+                            onChange={(e) => setUnitsRequired(e.target.value)}
+                            required
+                          />
+                        </div>
+
+                        <div className="mb-4">
+                          <label className="form-label">Emergency Reason *</label>
+                          <textarea
+                            className="form-control"
+                            rows={3}
+                            placeholder="Explain the emergency blood requirement"
+                            value={emergencyReason}
+                            onChange={(e) => setEmergencyReason(e.target.value)}
+                            required
+                          />
+                        </div>
+
+                        {/* Requester Details */}
+                        <h5 className="fw-bold mb-3">
+                          Requesting Person Details
+                        </h5>
+
+                        <div className="mb-3">
+                          <label className="form-label">Requester Name</label>
+                          <input
+                            className="form-control"
+                            type="text"
+                            placeholder="Enter requester name"
+                            value={requesterName}
+                            onChange={(e) => setRequesterName(e.target.value)}
+                          />
+                        </div>
+
+                        <div className="mb-3">
+                          <label className="form-label">Requester Designation</label>
+                          <input
+                            className="form-control"
+                            type="text"
+                            placeholder="Enter designation"
+                            value={requesterDesignation}
+                            onChange={(e) => setRequesterDesignation(e.target.value)}
+                          />
+                        </div>
+
+                        <div className="mb-4">
+                          <label className="form-label">Requester Phone</label>
+                          <input
+                            className="form-control"
+                            type="tel"
+                            placeholder="Enter phone number"
+                            value={requesterPhone}
+                            onChange={(e) => setRequesterPhone(e.target.value)}
+                          />
+                        </div>
+
+                        {/* Prescription */}
+                        <h5 className="fw-bold mb-3">Doctor Prescription</h5>
+
+                        <div className="mb-4">
+                          <label className="form-label">
+                            Upload Doctor Prescription (Required)
+                          </label>
+                          <input
+                            className="form-control"
+                            type="file"
+                            accept=".pdf,.jpg,.jpeg,.png"
+                            onChange={(e) =>
+                              setPrescription(e.target.files[0] || null)
+                            }
+                            required
+                          />
+                          <small className="text-secondary">
+                            PDF, JPG or PNG. Maximum size: 5 MB.
+                          </small>
+                        </div>
+
+                        {/* Optional Description */}
+                        <div className="mb-3">
+                          <label className="form-label fw-semibold">
+                            Emergency Description (Optional)
+                          </label>
+
+                          <textarea
+                            className="form-control"
+                            rows={3}
+                            maxLength={500}
+                            placeholder="Additional information about the blood requirement..."
+                            value={description}
+                            onChange={(e) => setDescription(e.target.value)}
+                          />
+
+                          <div className="d-flex justify-content-between mt-1">
+                            <small className="text-secondary">
+                              Avoid unnecessary sensitive patient information.
+                            </small>
+                            <small className="text-secondary">
+                              {description.length}/500
+                            </small>
+                          </div>
+                        </div>
+
+                        {/* Information */}
+                        <div className="alert alert-info">
+                          <i className="bi bi-info-circle me-2"></i>
+                          Hospital location is taken automatically from your
+                          registered profile. Eligible donors within 5 km
+                          will be matched.
+                        </div>
+
+                        {/* Submit */}
+                        <button
+                          type="submit"
+                          className="btn text-white w-100 py-2"
+                          style={{ backgroundColor: "#c8102e" }}
+                          disabled={submitting}
+                        >
+                          {submitting
+                            ? "Creating Request..."
+                            : "Create Emergency Request"}
+                        </button>
+                      </form>
+
                       </div>
                     </div>
                   </>

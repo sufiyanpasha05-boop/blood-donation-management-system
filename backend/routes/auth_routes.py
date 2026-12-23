@@ -20,10 +20,11 @@ auth_bp = Blueprint(
 # 1. HOSPITAL / BLOOD BANK REGISTER
 # ----------------------------------
 
+
 @auth_bp.route("/register", methods=["POST"])
 def register():
 
-    data = request.get_json(silent=True) or {}
+    data = request.form
 
     role = data.get("role")
     full_name = data.get("full_name")
@@ -34,6 +35,8 @@ def register():
     address = data.get("address")
     latitude = data.get("latitude")
     longitude = data.get("longitude")
+
+    registration_document = request.files.get("registration_document")
 
     if role not in ("hospital", "blood_bank"):
         return jsonify({
@@ -47,12 +50,19 @@ def register():
         phone,
         password,
         registration_no,
-        address
-    ]) or latitude is None or longitude is None:
-
+        address,
+        latitude,
+        longitude
+    ]):
         return jsonify({
             "status": "error",
             "message": "All registration fields are required"
+        }), 400
+
+    if registration_document is None:
+        return jsonify({
+            "status": "error",
+            "message": "Licensing document is required"
         }), 400
 
     try:
@@ -74,14 +84,16 @@ def register():
             registration_no=registration_no,
             address=address,
             latitude=latitude,
-            longitude=longitude
+            longitude=longitude,
+            registration_document=registration_document
         )
 
         return jsonify({
             "status": "success",
-            "message": "Registration submitted. Awaiting admin verification.",
+            "message": "Registration submitted with licensing document. Awaiting admin verification.",
             "user_id": user_id,
-            "verification_status": "Pending"
+            "verification_status": "Pending",
+            "document_status": "Pending"
         }), 201
 
     except ValueError as e:

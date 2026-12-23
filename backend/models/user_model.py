@@ -3,13 +3,16 @@ from db import get_db_connection
 from mysql.connector import IntegrityError
 
 
-
 def create_user(
     role, full_name, email, phone, password_hash,
-    registration_no, address, latitude, longitude
+    registration_no, address, latitude, longitude,
+    prepared_document
 ):
     if role not in ("hospital", "blood_bank"):
         raise ValueError("Invalid registration role")
+
+    if not prepared_document:
+        raise ValueError("Licensing document is required")
 
     conn = get_db_connection()
     cursor = conn.cursor()
@@ -39,6 +42,7 @@ def create_user(
                 )
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
             """
+            document_type = "Hospital Registration Certificate"
         else:
             query = """
                 INSERT INTO blood_bank (
@@ -48,6 +52,7 @@ def create_user(
                 )
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
             """
+            document_type = "Blood Bank License"
 
         values = (
             full_name,
@@ -61,20 +66,91 @@ def create_user(
             "Pending"
         )
 
-        assert query.count("%s") == len(values) == 9
-
         cursor.execute(query, values)
-        conn.commit()
+        user_id = cursor.lastrowid
 
-        return cursor.lastrowid
+        # Save encrypted organization document.
+        if role == "hospital":
+            cursor.execute("""
+                INSERT INTO organization_documents (
+                    hospital_id,
+                    document_type,
+                    document_data,
+                    original_filename,
+                    mime_type,
+                    file_size,
+                    verification_status,
+                    version_number,
+                    is_current
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, 'Pending', 1, 1)
+            """, (
+                user_id,
+                document_type,
+                prepared_document["document_data"],
+                prepared_document["original_filename"],
+                prepared_document["mime_type"],
+                prepared_document["file_size"]
+            ))
+        else:
+            cursor.execute("""
+                INSERT INTO organization_documents (
+                    blood_bank_id,
+                    document_type,
+                    document_data,
+                    original_filename,
+                    mime_type,
+                    file_size,
+                    verification_status,
+                    version_number,
+                    is_current
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, 'Pending', 1, 1)
+            """, (
+                user_id,
+                document_type,
+                prepared_document["document_data"],
+                prepared_document["original_filename"],
+                prepared_document["mime_type"],
+                prepared_document["file_size"]
+            ))
+
+        document_id = cursor.lastrowid
+
+        # Record document upload in audit log.
+        cursor.execute("""
+            INSERT INTO document_audit_logs (
+                document_category,
+                document_id,
+                actor_role,
+                actor_id,
+                action,
+                remarks
+            )
+            VALUES ('Organization', %s, %s, %s, 'Uploaded', %s)
+        """, (
+            document_id,
+            "Hospital" if role == "hospital" else "Blood Bank",
+            user_id,
+            document_type
+        ))
+
+        conn.commit()
+        return user_id
 
     except IntegrityError:
         conn.rollback()
-        raise ValueError("Registration conflicts with an existing account")
+        raise ValueError(
+            "Registration conflicts with an existing account"
+        )
 
     except Exception:
         conn.rollback()
         raise
+
+    finally:
+        cursor.close()
+        conn.close()
 
 
 def get_user_by_email_or_phone(login):

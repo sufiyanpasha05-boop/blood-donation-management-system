@@ -35,3 +35,7 @@ backend/hash_seed_passwords.py
 backend/gmail_credentials.json
 backend/gmail_token.json
 backend/.env
+
+*.bak
+# Local database backups
+**/raktasahay_backup.sql
