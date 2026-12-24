@@ -114,6 +114,9 @@ def register_donor():
         }), 400
 
     except Exception:
+        import traceback
+        traceback.print_exc()
+        print("DOCUMENT PROCESSING ERROR:", repr(error))
         return jsonify({
             "status": "error",
             "message": "Unable to process uploaded documents"
