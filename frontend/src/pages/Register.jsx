@@ -18,6 +18,7 @@ const initialForm = {
 
 export default function Register() {
   const [form, setForm] = useState(initialForm);
+  const [registrationDocument, setRegistrationDocument] = useState(null);
   const [locationMethod, setLocationMethod] = useState("current");
   const [locationLoading, setLocationLoading] = useState(false);
   const [locationCaptured, setLocationCaptured] = useState(false);
@@ -100,85 +101,110 @@ export default function Register() {
   };
 
   // Submit registration
-  const handleSubmit = async (e) => {
-    e.preventDefault();
 
-    setError("");
-    setSuccess("");
+const handleSubmit = async (e) => {
+  e.preventDefault();
 
-    if (form.password !== form.confirmPassword) {
-      setError("Passwords do not match.");
-      return;
-    }
+  setError("");
+  setSuccess("");
 
-    if (form.password.length < 12) {
-      setError("Password must contain at least 12 characters.");
-      return;
-    }
+  if (form.password !== form.confirmPassword) {
+    setError("Passwords do not match.");
+    return;
+  }
 
-    if (
-      form.latitude.trim() === "" ||
-      form.longitude.trim() === ""
-    ) {
-      setError(
-        "Please select your current location or enter coordinates manually."
-      );
-      return;
-    }
+  if (form.password.length < 12) {
+    setError("Password must contain at least 12 characters.");
+    return;
+  }
 
-    const latitude = Number(form.latitude);
-    const longitude = Number(form.longitude);
+  if (!registrationDocument) {
+    setError("Please upload your licensing document.");
+    return;
+  }
 
-    if (
-      !Number.isFinite(latitude) ||
-      !Number.isFinite(longitude) ||
-      latitude < -90 ||
-      latitude > 90 ||
-      longitude < -180 ||
-      longitude > 180
-    ) {
-      setError("Please provide valid latitude and longitude.");
-      return;
-    }
+  const allowedTypes = [
+    "application/pdf",
+    "image/jpeg",
+    "image/png",
+  ];
 
-    setLoading(true);
+  if (!allowedTypes.includes(registrationDocument.type)) {
+    setError("Only PDF, JPEG and PNG files are allowed.");
+    return;
+  }
 
-    try {
-      const payload = {
-        role: form.role,
-        full_name: form.full_name.trim(),
-        registration_no: form.registration_no.trim(),
-        email: form.email.trim(),
-        phone: form.phone.trim(),
-        address: form.address.trim(),
-        latitude,
-        longitude,
-        password: form.password,
-      };
+  if (registrationDocument.size > 5 * 1024 * 1024) {
+    setError("Document size must not exceed 5 MB.");
+    return;
+  }
 
-      const response = await api.post("/auth/register", payload);
+  if (
+    form.latitude.trim() === "" ||
+    form.longitude.trim() === ""
+  ) {
+    setError("Please provide your organization location.");
+    return;
+  }
 
-      setSuccess(
-        response.data.message ||
-          "Registration submitted successfully. Awaiting admin verification."
-      );
+  const latitude = Number(form.latitude);
+  const longitude = Number(form.longitude);
 
-      setForm({
-        ...initialForm,
-        role: form.role,
-      });
+  if (
+    !Number.isFinite(latitude) ||
+    !Number.isFinite(longitude) ||
+    latitude < -90 ||
+    latitude > 90 ||
+    longitude < -180 ||
+    longitude > 180
+  ) {
+    setError("Please provide valid latitude and longitude.");
+    return;
+  }
 
-      setLocationCaptured(false);
-    } catch (err) {
-      setError(
-        err.response?.data?.message ||
-          err.response?.data?.error ||
-          "Registration failed. Please try again."
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
+  const formData = new FormData();
+
+  formData.append("role", form.role);
+  formData.append("full_name", form.full_name.trim());
+  formData.append("registration_no", form.registration_no.trim());
+  formData.append("email", form.email.trim());
+  formData.append("phone", form.phone.trim());
+  formData.append("address", form.address.trim());
+  formData.append("latitude", String(latitude));
+  formData.append("longitude", String(longitude));
+  formData.append("password", form.password);
+  formData.append("registration_document", registrationDocument);
+
+  setLoading(true);
+
+  try {
+    const response = await api.post("/auth/register", formData);
+
+    setSuccess(
+      response.data.message ||
+        "Registration submitted successfully. Awaiting admin verification."
+    );
+
+    setForm({
+      ...initialForm,
+      role: form.role,
+    });
+
+    setRegistrationDocument(null);
+    setLocationCaptured(false);
+
+    // Reset the file input.
+    e.target.reset();
+
+  } catch (err) {
+    setError(
+      err.response?.data?.message ||
+        "Registration failed. Please try again."
+    );
+  } finally {
+    setLoading(false);
+  }
+};
 
   return (
     <div
@@ -280,6 +306,29 @@ export default function Register() {
                     onChange={handleChange}
                     required
                   />
+                </div>
+
+                {/* Licensing document */}
+                <div className="col-12">
+                  <label className="form-label fw-semibold">
+                    {form.role === "hospital"
+                      ? "Hospital Registration Certificate"
+                      : "Blood Bank Licence Document"}
+                  </label>
+
+                  <input
+                    type="file"
+                    className="form-control"
+                    accept=".pdf,.jpg,.jpeg,.png"
+                    onChange={(e) =>
+                      setRegistrationDocument(e.target.files?.[0] || null)
+                    }
+                    required
+                  />
+
+                  <small className="text-secondary">
+                    Upload PDF, JPG or PNG. Maximum file size: 5 MB.
+                  </small>
                 </div>
 
                 {/* Email */}

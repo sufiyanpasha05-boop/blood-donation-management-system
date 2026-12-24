@@ -12,6 +12,11 @@ SCOPES = [
     "https://www.googleapis.com/auth/gmail.send"
 ]
 
+from pathlib import Path
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(dotenv_path=BASE_DIR / ".env")
 
 def send_gmail(to_email, subject, message):
     token_json = os.getenv("GMAIL_TOKEN_JSON")

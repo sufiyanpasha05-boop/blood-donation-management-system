@@ -7,6 +7,7 @@ from datetime import date
 from math import radians, sin, cos, sqrt, atan2
 from services.email_service import send_email
 from db import get_db_connection
+from services.document_service import prepare_document
 from utils.auth import role_required
 from flask import current_app
 from threading import Thread
@@ -60,9 +61,19 @@ def send_emergency_emails(email_list, app):
 @emergency_bp.route("/create", methods=["POST"])
 @role_required("hospital")
 def create_emergency():
-    data = request.get_json(silent=True) or {}
+    data = request.form
+    prescription_file = request.files.get("prescription")
 
     blood_group = str(data.get("blood_group", "")).upper().strip()
+    current_app.logger.warning(
+        "DEBUG: Received blood_group = %r",
+        blood_group
+    )
+
+    current_app.logger.warning(
+        "DEBUG: Available blood groups = %r",
+        list(COMPATIBILITY.keys())
+    )
     urgency = data.get("urgency")
 
     description = data.get("description", "")
@@ -84,6 +95,52 @@ def create_emergency():
 
     if urgency not in ("Normal", "Urgent", "Critical"):
         return jsonify({"message": "Invalid urgency"}), 400
+
+        # Patient and doctor details
+    patient_name = data.get("patient_name", "").strip()
+    patient_age = data.get("patient_age", "").strip()
+    patient_gender = data.get("patient_gender", "").strip()
+    department = data.get("department", "").strip()
+    doctor_name = data.get("doctor_name", "").strip()
+    requester_name = data.get("requester_name", "").strip()
+    requester_designation = data.get("requester_designation", "").strip()
+    requester_phone = data.get("requester_phone", "").strip()
+    units_required = data.get("units_required", "").strip()
+    emergency_reason = data.get("emergency_reason", "").strip()
+
+    if not all([
+        patient_name,
+        patient_age,
+        patient_gender,
+        doctor_name,
+        units_required,
+        emergency_reason
+    ]):
+        return jsonify({
+            "message": "Please provide all required patient and emergency details"
+        }), 400
+
+    try:
+        patient_age = int(patient_age)
+        units_required = int(units_required)
+
+        if not 0 <= patient_age <= 120 or units_required <= 0:
+            raise ValueError()
+
+    except ValueError:
+        return jsonify({
+            "message": "Enter a valid patient age and positive units required"
+        }), 400
+
+    if not prescription_file:
+        return jsonify({
+            "message": "Doctor prescription is required"
+        }), 400
+
+    try:
+        prescription_data = prepare_document(prescription_file)
+    except ValueError as error:
+        return jsonify({"message": str(error)}), 400
 
     hospital_id = g.current_user["user_id"]
 
@@ -114,19 +171,71 @@ def create_emergency():
                 "message": "Hospital location is missing"
             }), 400
 
+
         cursor.execute("""
             INSERT INTO emergency_requests
-                (hospital_id, blood_group, urgency,
-                description, request_status)
-            VALUES (%s, %s, %s, %s, 'Open')
+                (
+                    hospital_id,
+                    blood_group,
+                    urgency,
+                    description,
+                    request_status,
+                    patient_name,
+                    patient_age,
+                    patient_gender,
+                    department,
+                    doctor_name,
+                    requester_name,
+                    requester_designation,
+                    requester_phone,
+                    units_required,
+                    emergency_reason
+                )
+            VALUES (
+                %s, %s, %s, %s, 'Open',
+                %s, %s, %s, %s, %s,
+                %s, %s, %s, %s, %s
+            )
         """, (
             hospital_id,
             blood_group,
             urgency,
-            description or None
+            description or None,
+            patient_name,
+            patient_age,
+            patient_gender,
+            department or None,
+            doctor_name,
+            requester_name or None,
+            requester_designation or None,
+            requester_phone or None,
+            units_required,
+            emergency_reason
         ))
 
+
         request_id = cursor.lastrowid
+
+        # Save encrypted prescription in MySQL
+        cursor.execute("""
+            INSERT INTO emergency_request_documents
+                (
+                    request_id,
+                    document_type,
+                    document_data,
+                    original_filename,
+                    mime_type,
+                    file_size
+                )
+            VALUES (%s, 'Prescription', %s, %s, %s, %s)
+        """, (
+            request_id,
+            prescription_data["document_data"],
+            prescription_data["original_filename"],
+            prescription_data["mime_type"],
+            prescription_data["file_size"]
+        ))
+
 
         # Select preliminary eligible donors.
         compatible_groups = COMPATIBILITY[blood_group]
@@ -257,7 +366,7 @@ def create_emergency():
 
         conn.commit()
 
-        
+
         if pending_emails:
             app = current_app._get_current_object()
 

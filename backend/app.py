@@ -1,4 +1,13 @@
 import os
+from pathlib import Path
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(dotenv_path=BASE_DIR / ".env")
+
+print("GMAIL_TOKEN_JSON loaded:", bool(os.getenv("GMAIL_TOKEN_JSON")))
+print("SMTP_EMAIL loaded:", bool(os.getenv("SMTP_EMAIL")))
+
 from routes.auth_routes import auth_bp
 from routes.admin_routes import admin_bp
 from routes.donor_routes import donor_bp
@@ -8,8 +17,14 @@ from routes.camp_routes import camp_bp
 from flask import Flask, jsonify
 from db import get_db_connection
 from flask_cors import CORS
+from routes.donor_document_routes import donor_document_bp
+from routes.organization_document_routes import organization_document_bp
+from dotenv import load_dotenv
+
+load_dotenv()
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 6 * 1024 * 1024
 CORS(
     app,
     resources={
@@ -25,10 +40,11 @@ CORS(
 app.register_blueprint(auth_bp)
 app.register_blueprint(admin_bp)
 app.register_blueprint(donor_bp)
+app.register_blueprint(donor_document_bp)
 app.register_blueprint(emergency_bp)
 app.register_blueprint(donor_response_bp)
 app.register_blueprint(camp_bp)
-app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
+app.register_blueprint(organization_document_bp)
 
 @app.route("/")
 def home():

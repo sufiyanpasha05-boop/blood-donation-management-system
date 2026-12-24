@@ -27,23 +27,16 @@ export async function getHospitalRequests() {
 }
 
 // Create a new emergency request
-export async function createEmergencyRequest(
-  bloodGroup,
-  urgency,
-  description = ""
-) {
+export async function createEmergencyRequest(formData) {
   const response = await api.post(
     "/emergency/create",
-    {
-      blood_group: bloodGroup,
-      urgency: urgency,
-      description: description,
-    },
+    formData,
     authConfig()
   );
 
   return response.data;
 }
+
 
 // Get hospital notifications
 export async function getHospitalNotifications() {

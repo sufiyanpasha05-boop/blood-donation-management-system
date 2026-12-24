@@ -15,6 +15,8 @@ import BloodBankDashboard from "./pages/BloodBankDashboard";
 import DonorRegister from "./pages/DonorRegister";
 import DonorResponse from "./pages/DonorResponse";
 import CampResponse from "./pages/CampResponse";
+import OrganizationReapply from "./pages/OrganizationReapply";
+import DonorResubmit from "./pages/DonorResubmit";
 
 function Home() {
   const [message, setMessage] = useState("");
@@ -127,6 +129,10 @@ function App() {
       <Route path="/" element={<Home />} />
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
+      <Route
+        path="/organization/reapply/:token"
+        element={<OrganizationReapply />}
+      />
 
       <Route
         path="/donor/respond/:token"
@@ -135,6 +141,11 @@ function App() {
       <Route
         path="/camp/respond/:token"
         element={<CampResponse />}
+      />
+
+      <Route
+        path="/donor/resubmit/:token"
+        element={<DonorResubmit />}
       />
 
       {/* Admin Dashboard */}

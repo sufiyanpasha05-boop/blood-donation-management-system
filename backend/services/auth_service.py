@@ -1,8 +1,14 @@
+
 import os
 import jwt
+
 from datetime import datetime, timedelta, timezone
 from werkzeug.security import generate_password_hash, check_password_hash
-from models.user_model import create_user, get_user_by_email_or_phone
+
+from models.user_model import (
+    create_user,
+    get_user_by_email_or_phone
+)
 
 
 def hash_password(password):
@@ -13,10 +19,16 @@ def verify_password(password, password_hash):
     return check_password_hash(password_hash, password)
 
 
+# ----------------------------------
+# REGISTER HOSPITAL / BLOOD BANK
+# ----------------------------------
 
-def register_user(role, full_name, email, phone, password,
-                  registration_no=None, address=None,
-                  latitude=None, longitude=None):
+def register_user(
+    role, full_name, email, phone, password,
+    registration_no=None, address=None,
+    latitude=None, longitude=None,
+    registration_document=None
+):
 
     if role not in ("hospital", "blood_bank"):
         raise ValueError("Invalid registration role")
@@ -33,6 +45,13 @@ def register_user(role, full_name, email, phone, password,
     if latitude is None or longitude is None:
         raise ValueError("Location coordinates are required")
 
+    if registration_document is None:
+        raise ValueError("Licensing document is required")
+
+    from services.document_service import prepare_document
+
+    prepared_document = prepare_document(registration_document)
+
     password_hash = hash_password(password)
 
     user_id = create_user(
@@ -44,32 +63,40 @@ def register_user(role, full_name, email, phone, password,
         registration_no=registration_no,
         address=address,
         latitude=latitude,
-        longitude=longitude
+        longitude=longitude,
+        prepared_document=prepared_document
     )
 
     return user_id
 
 
+# ----------------------------------
+# LOGIN
+# ----------------------------------
+
 def login_user(login, password):
+
     user = get_user_by_email_or_phone(login)
 
-    # Check whether account exists
     if not user:
         return None, "Invalid email/phone or password"
 
-    # Verify password
     if not verify_password(password, user["password_hash"]):
         return None, "Invalid email/phone or password"
 
-    # Check hospital and blood bank verification
     if user["role"] in ["hospital", "blood_bank"]:
-
         if user["verification_status"] != "Verified":
             return None, "Account is not verified or is suspended"
 
     return user, None
 
+
+# ----------------------------------
+# JWT TOKEN GENERATION
+# ----------------------------------
+
 def create_token(user):
+
     payload = {
         "user_id": user["user_id"],
         "role": user["role"],
@@ -85,7 +112,12 @@ def create_token(user):
     return token
 
 
+# ----------------------------------
+# JWT TOKEN VALIDATION
+# ----------------------------------
+
 def decode_token(token):
+
     try:
         payload = jwt.decode(
             token,

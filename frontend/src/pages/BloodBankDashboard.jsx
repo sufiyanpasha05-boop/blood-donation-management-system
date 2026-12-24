@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getSession, logoutUser } from "../services/auth";
-
+import DonorManagement from "../components/DonorManagement";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:5002";
 
@@ -61,17 +61,6 @@ function BloodBankDashboard() {
   const [overviewLoading, setOverviewLoading] = useState(false);
   const [overviewError, setOverviewError] = useState("");
   const [overviewRefresh, setOverviewRefresh] = useState(0);
-
-  const [managedDonors, setManagedDonors] = useState([]);
-  const [donorsLoading, setDonorsLoading] = useState(false);
-  const [donorsError, setDonorsError] = useState("");
-  const [donorsSuccess, setDonorsSuccess] = useState("");
-  const [donorSearch, setDonorSearch] = useState("");
-  const [donorGroup, setDonorGroup] = useState("");
-  const [donorStatus, setDonorStatus] = useState("");
-  const [donorActionId, setDonorActionId] = useState(null);
-  const [documentLoadingId, setDocumentLoadingId] = useState(null);
-  const [donorRefresh, setDonorRefresh] = useState(0);
 
   const sections = [
     { id: "overview", label: "Overview" },
@@ -194,78 +183,6 @@ function BloodBankDashboard() {
     }
   };
 
-  useEffect(() => {
-    if (activeSection !== "donors") return;
-    const controller = new AbortController();
-    const load = async () => {
-      setDonorsLoading(true);
-      setDonorsError("");
-      try {
-        const data = await requestJSON(`${DONOR_URL}/manage`, { signal: controller.signal });
-        if (!controller.signal.aborted) setManagedDonors(data.donors || []);
-      } catch (error) {
-        if (!controller.signal.aborted) setDonorsError(error.message);
-      } finally {
-        if (!controller.signal.aborted) setDonorsLoading(false);
-      }
-    };
-    load();
-    return () => controller.abort();
-  }, [activeSection, donorRefresh]);
-
-  const handleVerifyDonor = async (donor, decision) => {
-    if (!window.confirm(`${decision === "Verified" ? "Verify" : "Reject"} donor ${donor.name}?`)) return;
-    setDonorActionId(donor.donor_id);
-    setDonorsError("");
-    setDonorsSuccess("");
-    try {
-      await requestJSON(`${DONOR_URL}/verify/${donor.donor_id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision })
-      });
-      setDonorsSuccess(`${donor.name} ${decision.toLowerCase()} successfully.`);
-      setDonorRefresh((value) => value + 1);
-    } catch (error) {
-      setDonorsError(error.message);
-    } finally {
-      setDonorActionId(null);
-    }
-  };
-
-  const handleViewDonorDocument = async (donor) => {
-    setDocumentLoadingId(donor.donor_id);
-    setDonorsError("");
-    try {
-      const response = await fetch(`${DONOR_URL}/${donor.donor_id}/document`, {
-        headers: authHeaders()
-      });
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error(data.message || "Unable to open document");
-      }
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const viewer = window.open(url, "_blank");
-      if (!viewer) {
-        URL.revokeObjectURL(url);
-        throw new Error("Allow pop-ups for this site to view donor documents.");
-      }
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-    } catch (error) {
-      setDonorsError(error.message);
-    } finally {
-      setDocumentLoadingId(null);
-    }
-  };
-
-  const visibleDonors = managedDonors.filter((donor) => {
-    const term = donorSearch.trim().toLowerCase();
-    return (!term || [donor.name, donor.phone, donor.email].some((value) =>
-      String(value || "").toLowerCase().includes(term))) &&
-      (!donorGroup || donor.blood_group === donorGroup) &&
-      (!donorStatus || donor.verification_status === donorStatus);
-  });
 
   const handleLogout = () => {
     logoutUser();
@@ -905,66 +822,7 @@ function BloodBankDashboard() {
         )}
 
         {activeSection === "donors" && (
-          <div className="card border-0 shadow-sm"><div className="card-body p-4">
-            <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-              <div><h5 className="fw-bold mb-1">Registered Donors</h5>
-                <p className="text-secondary mb-0">Review registrations and track donation history.</p></div>
-              <button type="button" className="btn btn-outline-danger" disabled={donorsLoading}
-                onClick={() => setDonorRefresh((value) => value + 1)}>Refresh Donors</button>
-            </div>
-            {donorsError && <div className="alert alert-danger" role="alert">{donorsError}</div>}
-            {donorsSuccess && <div className="alert alert-success" role="status">{donorsSuccess}</div>}
-            <div className="row g-3 mb-3">
-              <div className="col-md-5"><label className="form-label">Search donor</label>
-                <input className="form-control" placeholder="Name, phone or email" value={donorSearch}
-                  onChange={(event) => setDonorSearch(event.target.value)} /></div>
-              <div className="col-md-3"><label className="form-label">Blood Group</label>
-                <select className="form-select" value={donorGroup} onChange={(event) => setDonorGroup(event.target.value)}>
-                  <option value="">All Groups</option>
-                  {BLOOD_GROUPS.map((group) => <option key={group} value={group}>{group}</option>)}
-                </select></div>
-              <div className="col-md-4"><label className="form-label">Verification</label>
-                <select className="form-select" value={donorStatus} onChange={(event) => setDonorStatus(event.target.value)}>
-                  <option value="">All Statuses</option>
-                  {["Pending", "Verified", "Rejected"].map((status) => <option key={status} value={status}>{status}</option>)}
-                </select></div>
-            </div>
-            {donorsLoading && <p className="text-secondary">Loading donors...</p>}
-            {!donorsLoading && <p className="small text-secondary">Showing {visibleDonors.length} of {managedDonors.length} donors</p>}
-            {!donorsLoading && visibleDonors.length === 0 && !donorsError && <p>No matching donors found.</p>}
-            {!donorsLoading && visibleDonors.length > 0 && (
-              <div className="table-responsive"><table className="table table-hover align-middle">
-                <thead><tr><th>Name</th><th>Blood Group</th><th>Phone</th><th>Source</th><th>Availability</th><th>Verification</th><th>Last Donation</th><th>Total Donations</th><th>Camp Visits</th><th>Actions</th></tr></thead>
-                <tbody>{visibleDonors.map((donor) => (
-                  <tr key={donor.donor_id}>
-                    <td className="fw-semibold">{donor.name}</td>
-                    <td>{donor.blood_group}</td><td>{donor.phone || "—"}</td>
-                    <td>{donor.registration_source || "—"}</td>
-                    <td>{donor.availability_status || "—"}</td>
-                    <td><span className={`badge ${donor.verification_status === "Verified" ? "bg-success" : donor.verification_status === "Rejected" ? "bg-danger" : "bg-warning text-dark"}`}>
-                      {donor.verification_status}</span></td>
-                    <td>{donor.last_donation_date || "—"}</td>
-                    <td>{donor.total_donations ?? 0}</td>
-                    <td>{donor.camp_participation_count ?? 0}</td>
-                    <td><div className="d-flex flex-wrap gap-2">
-                      {donor.has_document && <button type="button" className="btn btn-sm btn-outline-primary"
-                        disabled={documentLoadingId !== null}
-                        onClick={() => handleViewDonorDocument(donor)}>
-                        {documentLoadingId === donor.donor_id ? "Opening..." : "Document"}</button>}
-                      {donor.verification_status === "Pending" && <>
-                        <button type="button" className="btn btn-sm btn-outline-success"
-                          disabled={donorActionId !== null}
-                          onClick={() => handleVerifyDonor(donor, "Verified")}>Verify</button>
-                        <button type="button" className="btn btn-sm btn-outline-danger"
-                          disabled={donorActionId !== null}
-                          onClick={() => handleVerifyDonor(donor, "Rejected")}>Reject</button>
-                      </>}
-                    </div></td>
-                  </tr>
-                ))}</tbody>
-              </table></div>
-            )}
-          </div></div>
+          <DonorManagement />
         )}
 
       </main>
