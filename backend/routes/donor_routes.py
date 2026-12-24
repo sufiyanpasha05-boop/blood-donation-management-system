@@ -1048,7 +1048,7 @@ def view_donor_document(donor_id):
 
 
 @donor_bp.route("/manage", methods=["GET"])
-@role_required("admin")
+@role_required("admin", "blood_bank")
 def manage_donors():
     """List donors for authorized organization dashboards (read-only)."""
     role = g.current_user["role"]
