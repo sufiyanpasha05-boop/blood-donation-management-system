@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getSession, logoutUser } from "../services/auth";
 import DonorManagement from "../components/DonorManagement";
@@ -25,6 +25,8 @@ function BloodBankDashboard() {
   const [showCampForm, setShowCampForm] = useState(false);
   const [creatingCamp, setCreatingCamp] = useState(false);
   const [campForm, setCampForm] = useState({ ...EMPTY_CAMP });
+  const [campFieldErrors, setCampFieldErrors] = useState({});
+  const campFormRef = useRef(null);
   const [campRefresh, setCampRefresh] = useState(0);
 
   const [selectedCamp, setSelectedCamp] = useState(null);
@@ -189,8 +191,94 @@ function BloodBankDashboard() {
     navigate("/login", { replace: true });
   };
 
+  const validateCampForm = () => {
+    const errors = {};
+    const namePattern = /^[A-Za-z0-9\s.'&,()-]{3,150}$/;
+
+    if (!namePattern.test(campForm.camp_name.trim())) {
+      errors.camp_name = "Camp name must be 3–150 characters.";
+    }
+
+    if (!campForm.camp_date) {
+      errors.camp_date = "Please select a camp date.";
+    } else {
+      const selectedDate = new Date(`${campForm.camp_date}T00:00:00`);
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+
+      if (Number.isNaN(selectedDate.getTime()) || selectedDate < today) {
+        errors.camp_date = "Camp date cannot be in the past.";
+      }
+    }
+
+    if (!campForm.start_time) {
+      errors.start_time = "Please select a start time.";
+    }
+
+    if (!campForm.end_time) {
+      errors.end_time = "Please select an end time.";
+    } else if (
+      campForm.start_time &&
+      campForm.end_time <= campForm.start_time
+    ) {
+      errors.end_time = "End time must be later than start time.";
+    }
+
+    if (campForm.venue.trim().length < 5 ||
+        campForm.venue.trim().length > 300) {
+      errors.venue = "Venue must contain 5–300 characters.";
+    }
+
+    const latitude = Number(campForm.latitude);
+    const longitude = Number(campForm.longitude);
+
+    if (
+      campForm.latitude.trim() === "" ||
+      !Number.isFinite(latitude) ||
+      latitude < -90 ||
+      latitude > 90
+    ) {
+      errors.latitude = "Enter a valid latitude (-90 to 90).";
+    }
+
+    if (
+      campForm.longitude.trim() === "" ||
+      !Number.isFinite(longitude) ||
+      longitude < -180 ||
+      longitude > 180
+    ) {
+      errors.longitude = "Enter a valid longitude (-180 to 180).";
+    }
+
+    if (campForm.description.trim().length > 500) {
+      errors.description = "Description cannot exceed 500 characters.";
+    }
+
+    setCampFieldErrors(errors);
+
+    if (Object.keys(errors).length > 0) {
+      const firstField = Object.keys(errors)[0];
+      const element = campFormRef.current?.querySelector(
+        `[data-field="${firstField}"]`
+      );
+
+      element?.scrollIntoView({ behavior: "smooth", block: "center" });
+      element?.focus();
+
+      return false;
+    }
+
+    return true;
+  };
+
+
   const handleCreateCamp = async (event) => {
     event.preventDefault();
+
+    setCampFieldErrors({});
+
+    if (!validateCampForm()) return;
+
     setCreatingCamp(true);
     setCampError("");
     setCampSuccess("");
@@ -206,6 +294,7 @@ function BloodBankDashboard() {
       });
       setCampSuccess(`Camp created successfully! ${data.notified_donors ?? 0} donors notified. Emails sent: ${data.emails_sent ?? 0}.`);
       setCampForm({ ...EMPTY_CAMP });
+      setCampFieldErrors({});
       setShowCampForm(false);
       setCampRefresh((value) => value + 1);
     } catch (error) {
@@ -487,7 +576,12 @@ function BloodBankDashboard() {
             {campSuccess && <div className="alert alert-success">{campSuccess}</div>}
 
             {showCampForm && (
-              <form onSubmit={handleCreateCamp} className="border rounded-3 p-4 mb-4 bg-light">
+              <form
+                ref={campFormRef}
+                onSubmit={handleCreateCamp}
+                className="border rounded-3 p-4 mb-4 bg-light"
+                noValidate
+              >
                 <h6 className="fw-bold mb-3">Create Donation Camp</h6>
                 <div className="row g-3">
                   {[
@@ -507,18 +601,41 @@ function BloodBankDashboard() {
                         step={type === "number" ? "any" : undefined}
                         min={name === "latitude" ? -90 : name === "longitude" ? -180 : undefined}
                         max={name === "latitude" ? 90 : name === "longitude" ? 180 : undefined}
-                        className="form-control"
+                        className={`form-control ${campFieldErrors[name] ? "is-invalid" : ""}`}
+                        data-field={name}
                         name={name}
                         value={campForm[name]}
                         onChange={(event) => setCampForm((previous) => ({ ...previous, [name]: event.target.value }))}
                         required={required}
                       />
+                      {campFieldErrors[name] && (
+                        <div className="text-danger small mt-1">
+                          {campFieldErrors[name]}
+                        </div>
+                      )}
                     </div>
                   ))}
                   <div className="col-12">
                     <label className="form-label" htmlFor="camp-description">Description</label>
-                    <textarea id="camp-description" className="form-control" rows="2" value={campForm.description}
-                      onChange={(event) => setCampForm((previous) => ({ ...previous, description: event.target.value }))} />
+                    <textarea
+                      id="camp-description"
+                      data-field="description"
+                      className={`form-control ${campFieldErrors.description ? "is-invalid" : ""}`}
+                      rows="2"
+                      value={campForm.description}
+                      onChange={(event) =>
+                        setCampForm((previous) => ({
+                          ...previous,
+                          description: event.target.value
+                        }))
+                      }
+                    />
+
+                    {campFieldErrors.description && (
+                      <div className="text-danger small mt-1">
+                        {campFieldErrors.description}
+                      </div>
+                    )}
                   </div>
                   <div className="col-12"><button type="submit" className="btn btn-danger" disabled={creatingCamp}>
                     {creatingCamp ? "Creating Camp..." : "Create Donation Camp"}

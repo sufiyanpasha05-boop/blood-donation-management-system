@@ -24,7 +24,8 @@ from dotenv import load_dotenv
 load_dotenv()
 
 app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = 6 * 1024 * 1024
+# Maximum total request size: 12 MB
+app.config["MAX_CONTENT_LENGTH"] = 12 * 1024 * 1024
 CORS(
     app,
     resources={
