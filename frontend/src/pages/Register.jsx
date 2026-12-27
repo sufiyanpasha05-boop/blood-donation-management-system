@@ -1,5 +1,5 @@
 
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { Link } from "react-router-dom";
 import api from "../services/api";
 
@@ -25,6 +25,94 @@ export default function Register() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  const formRef = useRef(null);
+
+  // Show validation errors and focus the first invalid field
+  const showFieldErrors = (errors) => {
+    setFieldErrors(errors);
+
+    const firstField = Object.keys(errors)[0];
+
+    if (!firstField) return;
+
+    setTimeout(() => {
+      let element;
+
+      if (firstField === "latitude" || firstField === "longitude") {
+        element =
+          formRef.current?.querySelector(
+            `[name="${firstField}"]`
+          ) ||
+          formRef.current?.querySelector(
+            '[data-validation-field="location"] button'
+          );
+      } else {
+        element = formRef.current?.querySelector(
+          `[name="${firstField}"]`
+        );
+      }
+
+      element?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+
+      element?.focus();
+    }, 100);
+  };
+
+  // Generate Bootstrap validation class
+  const fieldClass = (name, base = "form-control") =>
+    `${base} ${fieldErrors[name] ? "is-invalid" : ""}`;
+
+  // Clear individual field error
+  const clearFieldError = (name) => {
+    setFieldErrors((prev) => {
+      const updated = { ...prev };
+      delete updated[name];
+      return updated;
+    });
+  };
+
+  // Validate registration document
+  const validateDocument = (file) => {
+    if (!file) {
+      return "Please upload the registration document.";
+    }
+
+    const extension = file.name.split(".").pop()?.toLowerCase();
+
+    const allowedExtensions = ["pdf", "jpg", "jpeg", "png"];
+
+    if (!allowedExtensions.includes(extension)) {
+      return "Only PDF, JPG and PNG files are allowed.";
+    }
+
+    if (file.size === 0) {
+      return "Uploaded document cannot be empty.";
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      return "Document size must not exceed 5 MB.";
+    }
+
+    const allowedTypes = [
+      "application/pdf",
+      "image/jpeg",
+      "image/png",
+    ];
+
+    if (
+      file.type &&
+      !allowedTypes.includes(file.type)
+    ) {
+      return "Invalid document format.";
+    }
+
+    return "";
+  };
 
   // Update form fields
   const handleChange = (e) => {
@@ -34,6 +122,8 @@ export default function Register() {
       ...prev,
       [name]: value,
     }));
+
+    clearFieldError(name);
 
     if (name === "latitude" || name === "longitude") {
       setLocationCaptured(false);
@@ -45,6 +135,9 @@ export default function Register() {
     setLocationMethod(method);
     setLocationCaptured(false);
     setError("");
+
+    clearFieldError("latitude");
+    clearFieldError("longitude");
 
     setForm((prev) => ({
       ...prev,
@@ -71,6 +164,9 @@ export default function Register() {
           latitude: String(position.coords.latitude),
           longitude: String(position.coords.longitude),
         }));
+
+        clearFieldError("latitude");
+        clearFieldError("longitude");
 
         setLocationCaptured(true);
         setLocationLoading(false);
@@ -100,111 +196,191 @@ export default function Register() {
     );
   };
 
+  // Validate all registration fields
+  const validateForm = () => {
+    const errors = {};
+
+    const name = form.full_name.trim();
+    const registrationNo = form.registration_no.trim();
+    const email = form.email.trim();
+    const phone = form.phone.trim();
+    const address = form.address.trim();
+
+    // Organization name
+    if (!name) {
+      errors.full_name = "Organization name is required.";
+    } else if (name.length < 2 || name.length > 150) {
+      errors.full_name =
+        "Organization name must contain 2 to 150 characters.";
+    } else if (
+      !/^[A-Za-z0-9][A-Za-z0-9 &().,'/-]{1,149}$/.test(name)
+    ) {
+      errors.full_name = "Please enter a valid organization name.";
+    }
+
+    // Registration number
+    if (!registrationNo) {
+      errors.registration_no = "Registration number is required.";
+    } else if (
+      registrationNo.length < 3 ||
+      registrationNo.length > 50
+    ) {
+      errors.registration_no =
+        "Registration number must contain 3 to 50 characters.";
+    } else if (
+      !/^[A-Za-z0-9][A-Za-z0-9 /-]{2,49}$/.test(registrationNo)
+    ) {
+      errors.registration_no =
+        "Please enter a valid registration number.";
+    }
+
+    // Registration document
+    const documentError = validateDocument(registrationDocument);
+
+    if (documentError) {
+      errors.registration_document = documentError;
+    }
+
+    // Email
+    if (!email) {
+      errors.email = "Email address is required.";
+    } else if (
+      email.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    ) {
+      errors.email = "Please enter a valid email address.";
+    }
+
+    // Indian phone number
+    if (!phone) {
+      errors.phone = "Phone number is required.";
+    } else if (
+      !/^(?:\+91[\s-]?)?[6-9]\d{9}$/.test(phone)
+    ) {
+      errors.phone =
+        "Enter a valid 10-digit Indian mobile number.";
+    }
+
+    // Address
+    if (!address) {
+      errors.address = "Organization address is required.";
+    } else if (address.length < 5 || address.length > 300) {
+      errors.address =
+        "Address must contain 5 to 300 characters.";
+    }
+
+    // Location
+    if (!form.latitude.trim()) {
+      errors.latitude = "Latitude is required.";
+    }
+
+    if (!form.longitude.trim()) {
+      errors.longitude = "Longitude is required.";
+    }
+
+    if (form.latitude.trim() && form.longitude.trim()) {
+      const latitude = Number(form.latitude);
+      const longitude = Number(form.longitude);
+
+      if (
+        !Number.isFinite(latitude) ||
+        latitude < -90 ||
+        latitude > 90
+      ) {
+        errors.latitude = "Latitude must be between -90 and 90.";
+      }
+
+      if (
+        !Number.isFinite(longitude) ||
+        longitude < -180 ||
+        longitude > 180
+      ) {
+        errors.longitude =
+          "Longitude must be between -180 and 180.";
+      }
+    }
+
+    // Password
+    if (!form.password) {
+      errors.password = "Password is required.";
+    } else if (form.password.length < 12) {
+      errors.password =
+        "Password must contain at least 12 characters.";
+    }
+
+    // Confirm password
+    if (!form.confirmPassword) {
+      errors.confirmPassword =
+        "Please confirm your password.";
+    } else if (form.password !== form.confirmPassword) {
+      errors.confirmPassword = "Passwords do not match.";
+    }
+
+    return errors;
+  };
+
   // Submit registration
+  const handleSubmit = async (e) => {
+    e.preventDefault();
 
-const handleSubmit = async (e) => {
-  e.preventDefault();
+    setError("");
+    setSuccess("");
 
-  setError("");
-  setSuccess("");
+    const errors = validateForm();
 
-  if (form.password !== form.confirmPassword) {
-    setError("Passwords do not match.");
-    return;
-  }
+    if (Object.keys(errors).length > 0) {
+      showFieldErrors(errors);
+      return;
+    }
 
-  if (form.password.length < 12) {
-    setError("Password must contain at least 12 characters.");
-    return;
-  }
+    const latitude = Number(form.latitude);
+    const longitude = Number(form.longitude);
 
-  if (!registrationDocument) {
-    setError("Please upload your licensing document.");
-    return;
-  }
+    const formData = new FormData();
 
-  const allowedTypes = [
-    "application/pdf",
-    "image/jpeg",
-    "image/png",
-  ];
+    formData.append("role", form.role);
+    formData.append("full_name", form.full_name.trim());
+    formData.append("registration_no", form.registration_no.trim());
+    formData.append("email", form.email.trim());
+    formData.append("phone", form.phone.trim());
+    formData.append("address", form.address.trim());
+    formData.append("latitude", String(latitude));
+    formData.append("longitude", String(longitude));
+    formData.append("password", form.password);
+    formData.append("registration_document", registrationDocument);
 
-  if (!allowedTypes.includes(registrationDocument.type)) {
-    setError("Only PDF, JPEG and PNG files are allowed.");
-    return;
-  }
+    setLoading(true);
 
-  if (registrationDocument.size > 5 * 1024 * 1024) {
-    setError("Document size must not exceed 5 MB.");
-    return;
-  }
+    try {
+      const response = await api.post("/auth/register", formData);
 
-  if (
-    form.latitude.trim() === "" ||
-    form.longitude.trim() === ""
-  ) {
-    setError("Please provide your organization location.");
-    return;
-  }
+      setSuccess(
+        response.data.message ||
+          "Registration submitted successfully. Awaiting admin verification."
+      );
 
-  const latitude = Number(form.latitude);
-  const longitude = Number(form.longitude);
+      setForm({
+        ...initialForm,
+        role: form.role,
+      });
 
-  if (
-    !Number.isFinite(latitude) ||
-    !Number.isFinite(longitude) ||
-    latitude < -90 ||
-    latitude > 90 ||
-    longitude < -180 ||
-    longitude > 180
-  ) {
-    setError("Please provide valid latitude and longitude.");
-    return;
-  }
+      setRegistrationDocument(null);
+      setLocationCaptured(false);
+      setLocationMethod("current");
+      setFieldErrors({});
 
-  const formData = new FormData();
+      // Reset form and file input
+      e.target.reset();
 
-  formData.append("role", form.role);
-  formData.append("full_name", form.full_name.trim());
-  formData.append("registration_no", form.registration_no.trim());
-  formData.append("email", form.email.trim());
-  formData.append("phone", form.phone.trim());
-  formData.append("address", form.address.trim());
-  formData.append("latitude", String(latitude));
-  formData.append("longitude", String(longitude));
-  formData.append("password", form.password);
-  formData.append("registration_document", registrationDocument);
-
-  setLoading(true);
-
-  try {
-    const response = await api.post("/auth/register", formData);
-
-    setSuccess(
-      response.data.message ||
-        "Registration submitted successfully. Awaiting admin verification."
-    );
-
-    setForm({
-      ...initialForm,
-      role: form.role,
-    });
-
-    setRegistrationDocument(null);
-    setLocationCaptured(false);
-
-    // Reset the file input.
-    e.target.reset();
-
-  } catch (err) {
-    setError(
-      err.response?.data?.message ||
-        "Registration failed. Please try again."
-    );
-  } finally {
-    setLoading(false);
-  }
-};
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+          "Registration failed. Please try again."
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
 
   return (
     <div
@@ -252,7 +428,11 @@ const handleSubmit = async (e) => {
               </div>
             )}
 
-            <form onSubmit={handleSubmit}>
+            <form
+              ref={formRef}
+              onSubmit={handleSubmit}
+              noValidate
+            >
 
               {/* Organization type */}
               <div className="mb-3">
@@ -265,7 +445,6 @@ const handleSubmit = async (e) => {
                   name="role"
                   value={form.role}
                   onChange={handleChange}
-                  required
                 >
                   <option value="hospital">Hospital</option>
                   <option value="blood_bank">Blood Bank</option>
@@ -282,13 +461,19 @@ const handleSubmit = async (e) => {
 
                   <input
                     type="text"
-                    className="form-control"
+                    className={fieldClass("full_name")}
                     name="full_name"
                     placeholder="Enter organization name"
                     value={form.full_name}
                     onChange={handleChange}
-                    required
+                    maxLength={150}
                   />
+
+                  {fieldErrors.full_name && (
+                    <div className="invalid-feedback d-block">
+                      {fieldErrors.full_name}
+                    </div>
+                  )}
                 </div>
 
                 {/* Registration number */}
@@ -299,13 +484,19 @@ const handleSubmit = async (e) => {
 
                   <input
                     type="text"
-                    className="form-control"
+                    className={fieldClass("registration_no")}
                     name="registration_no"
                     placeholder="Enter registration number"
                     value={form.registration_no}
                     onChange={handleChange}
-                    required
+                    maxLength={50}
                   />
+
+                  {fieldErrors.registration_no && (
+                    <div className="invalid-feedback d-block">
+                      {fieldErrors.registration_no}
+                    </div>
+                  )}
                 </div>
 
                 {/* Licensing document */}
@@ -318,13 +509,33 @@ const handleSubmit = async (e) => {
 
                   <input
                     type="file"
-                    className="form-control"
+                    className={fieldClass("registration_document")}
+                    name="registration_document"
                     accept=".pdf,.jpg,.jpeg,.png"
-                    onChange={(e) =>
-                      setRegistrationDocument(e.target.files?.[0] || null)
-                    }
-                    required
+                    onChange={(e) => {
+                      const file = e.target.files?.[0] || null;
+                      setRegistrationDocument(file);
+
+                      const message = file
+                        ? validateDocument(file)
+                        : "Please upload the registration document.";
+
+                      if (message) {
+                        setFieldErrors((prev) => ({
+                          ...prev,
+                          registration_document: message,
+                        }));
+                      } else {
+                        clearFieldError("registration_document");
+                      }
+                    }}
                   />
+
+                  {fieldErrors.registration_document && (
+                    <div className="invalid-feedback d-block">
+                      {fieldErrors.registration_document}
+                    </div>
+                  )}
 
                   <small className="text-secondary">
                     Upload PDF, JPG or PNG. Maximum file size: 5 MB.
@@ -339,13 +550,19 @@ const handleSubmit = async (e) => {
 
                   <input
                     type="email"
-                    className="form-control"
+                    className={fieldClass("email")}
                     name="email"
                     placeholder="organization@example.com"
                     value={form.email}
                     onChange={handleChange}
-                    required
+                    maxLength={254}
                   />
+
+                  {fieldErrors.email && (
+                    <div className="invalid-feedback d-block">
+                      {fieldErrors.email}
+                    </div>
+                  )}
                 </div>
 
                 {/* Phone */}
@@ -356,13 +573,19 @@ const handleSubmit = async (e) => {
 
                   <input
                     type="tel"
-                    className="form-control"
+                    className={fieldClass("phone")}
                     name="phone"
-                    placeholder="Enter phone number"
+                    placeholder="Enter 10-digit mobile number"
                     value={form.phone}
                     onChange={handleChange}
-                    required
+                    maxLength={15}
                   />
+
+                  {fieldErrors.phone && (
+                    <div className="invalid-feedback d-block">
+                      {fieldErrors.phone}
+                    </div>
+                  )}
                 </div>
 
                 {/* Address */}
@@ -372,18 +595,27 @@ const handleSubmit = async (e) => {
                   </label>
 
                   <textarea
-                    className="form-control"
+                    className={fieldClass("address")}
                     name="address"
                     rows={3}
                     placeholder="Enter full hospital or blood bank address"
                     value={form.address}
                     onChange={handleChange}
-                    required
+                    maxLength={300}
                   />
+
+                  {fieldErrors.address && (
+                    <div className="invalid-feedback d-block">
+                      {fieldErrors.address}
+                    </div>
+                  )}
                 </div>
 
                 {/* Location selection */}
-                <div className="col-12">
+                <div
+                  className="col-12"
+                  data-validation-field="location"
+                >
                   <label className="form-label fw-semibold">
                     Organization Location
                   </label>
@@ -399,6 +631,7 @@ const handleSubmit = async (e) => {
                           changeLocationMethod("current")
                         }
                       />
+
                       <span className="form-check-label">
                         Current Location
                       </span>
@@ -414,6 +647,7 @@ const handleSubmit = async (e) => {
                           changeLocationMethod("manual")
                         }
                       />
+
                       <span className="form-check-label">
                         Enter Manually
                       </span>
@@ -445,6 +679,19 @@ const handleSubmit = async (e) => {
                         </div>
                       )}
 
+                      {(fieldErrors.latitude ||
+                        fieldErrors.longitude) && (
+                        <div className="text-danger small mt-2">
+                          {fieldErrors.latitude ||
+                            fieldErrors.longitude}
+                          {fieldErrors.latitude &&
+                            fieldErrors.longitude &&
+                            fieldErrors.latitude !== fieldErrors.longitude
+                            ? ` ${fieldErrors.longitude}`
+                            : ""}
+                        </div>
+                      )}
+
                       <small className="text-secondary d-block mt-2">
                         Use this option when physically present
                         at your hospital or blood bank.
@@ -462,13 +709,18 @@ const handleSubmit = async (e) => {
                           step="any"
                           min="-90"
                           max="90"
-                          className="form-control"
+                          className={fieldClass("latitude")}
                           name="latitude"
                           placeholder="Example: 12.9716"
                           value={form.latitude}
                           onChange={handleChange}
-                          required
                         />
+
+                        {fieldErrors.latitude && (
+                          <div className="invalid-feedback d-block">
+                            {fieldErrors.latitude}
+                          </div>
+                        )}
                       </div>
 
                       <div className="col-md-6">
@@ -481,13 +733,18 @@ const handleSubmit = async (e) => {
                           step="any"
                           min="-180"
                           max="180"
-                          className="form-control"
+                          className={fieldClass("longitude")}
                           name="longitude"
                           placeholder="Example: 77.5946"
                           value={form.longitude}
                           onChange={handleChange}
-                          required
                         />
+
+                        {fieldErrors.longitude && (
+                          <div className="invalid-feedback d-block">
+                            {fieldErrors.longitude}
+                          </div>
+                        )}
                       </div>
 
                       <div className="col-12">
@@ -510,15 +767,20 @@ const handleSubmit = async (e) => {
 
                   <input
                     type="password"
-                    className="form-control"
+                    className={fieldClass("password")}
                     name="password"
                     placeholder="Create password"
                     minLength={12}
                     value={form.password}
                     onChange={handleChange}
                     autoComplete="new-password"
-                    required
                   />
+
+                  {fieldErrors.password && (
+                    <div className="invalid-feedback d-block">
+                      {fieldErrors.password}
+                    </div>
+                  )}
 
                   <small className="text-secondary">
                     Minimum 12 characters
@@ -533,15 +795,20 @@ const handleSubmit = async (e) => {
 
                   <input
                     type="password"
-                    className="form-control"
+                    className={fieldClass("confirmPassword")}
                     name="confirmPassword"
                     placeholder="Confirm password"
                     minLength={12}
                     value={form.confirmPassword}
                     onChange={handleChange}
                     autoComplete="new-password"
-                    required
                   />
+
+                  {fieldErrors.confirmPassword && (
+                    <div className="invalid-feedback d-block">
+                      {fieldErrors.confirmPassword}
+                    </div>
+                  )}
                 </div>
               </div>
 

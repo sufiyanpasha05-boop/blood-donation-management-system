@@ -1,6 +1,7 @@
 import os
 import secrets
 import hashlib
+import re
 from datetime import datetime, timedelta, timezone
 from flask import Blueprint, request, jsonify, g
 from datetime import date
@@ -62,77 +63,132 @@ def send_emergency_emails(email_list, app):
 @role_required("hospital")
 def create_emergency():
     data = request.form
+    
+    data = request.form
     prescription_file = request.files.get("prescription")
 
-    blood_group = str(data.get("blood_group", "")).upper().strip()
-    current_app.logger.warning(
-        "DEBUG: Received blood_group = %r",
-        blood_group
-    )
+    # Read and clean form values
+    blood_group = str(data.get("blood_group", "")).strip().upper()
+    urgency = str(data.get("urgency", "")).strip()
 
-    current_app.logger.warning(
-        "DEBUG: Available blood groups = %r",
-        list(COMPATIBILITY.keys())
-    )
-    urgency = data.get("urgency")
+    description = str(data.get("description", "")).strip()
+    patient_name = str(data.get("patient_name", "")).strip()
+    patient_age_raw = str(data.get("patient_age", "")).strip()
+    patient_gender = str(data.get("patient_gender", "")).strip()
+    department = str(data.get("department", "")).strip()
+    doctor_name = str(data.get("doctor_name", "")).strip()
+    requester_name = str(data.get("requester_name", "")).strip()
+    requester_designation = str(
+        data.get("requester_designation", "")
+    ).strip()
+    requester_phone = str(data.get("requester_phone", "")).strip()
+    units_raw = str(data.get("units_required", "")).strip()
+    emergency_reason = str(
+        data.get("emergency_reason", "")
+    ).strip()
 
-    description = data.get("description", "")
+    # Validate blood group
+    if blood_group not in COMPATIBILITY:
+        return jsonify({"message": "Invalid blood group"}), 400
 
-    if not isinstance(description, str):
+    # Validate urgency
+    if urgency not in ("Normal", "Urgent", "Critical"):
+        return jsonify({"message": "Invalid urgency"}), 400
+
+    # Validate patient name
+    name_pattern = r"^[A-Za-z\s.'-]{2,100}$"
+
+    if not re.fullmatch(name_pattern, patient_name):
         return jsonify({
-            "message": "Description must be text"
+            "message": "Enter a valid patient name (2–100 characters)"
         }), 400
 
-    description = description.strip()
+    # Validate patient age
+    try:
+        if not re.fullmatch(r"\d{1,3}", patient_age_raw):
+            raise ValueError()
 
+        patient_age = int(patient_age_raw)
+
+        if not 0 <= patient_age <= 120:
+            raise ValueError()
+
+    except ValueError:
+        return jsonify({
+            "message": "Patient age must be between 0 and 120"
+        }), 400
+
+    # Validate patient gender
+    if patient_gender not in ("Male", "Female", "Other"):
+        return jsonify({
+            "message": "Please select a valid patient gender"
+        }), 400
+
+    # Validate doctor name
+    if not re.fullmatch(name_pattern, doctor_name):
+        return jsonify({
+            "message": "Enter a valid doctor name"
+        }), 400
+
+    # Validate units required
+    try:
+        if not re.fullmatch(r"\d{1,5}", units_raw):
+            raise ValueError()
+
+        units_required = int(units_raw)
+
+        if units_required < 1:
+            raise ValueError()
+
+    except ValueError:
+        return jsonify({
+            "message": "Units required must be a positive whole number"
+        }), 400
+
+    # Validate emergency reason
+    if len(emergency_reason) < 10:
+        return jsonify({
+            "message": "Emergency reason must contain at least 10 characters"
+        }), 400
+
+    if len(emergency_reason) > 1000:
+        return jsonify({
+            "message": "Emergency reason cannot exceed 1000 characters"
+        }), 400
+
+    # Validate optional description
     if len(description) > 500:
         return jsonify({
             "message": "Description cannot exceed 500 characters"
         }), 400
 
-    if blood_group not in COMPATIBILITY:
-        return jsonify({"message": "Invalid blood group"}), 400
-
-    if urgency not in ("Normal", "Urgent", "Critical"):
-        return jsonify({"message": "Invalid urgency"}), 400
-
-        # Patient and doctor details
-    patient_name = data.get("patient_name", "").strip()
-    patient_age = data.get("patient_age", "").strip()
-    patient_gender = data.get("patient_gender", "").strip()
-    department = data.get("department", "").strip()
-    doctor_name = data.get("doctor_name", "").strip()
-    requester_name = data.get("requester_name", "").strip()
-    requester_designation = data.get("requester_designation", "").strip()
-    requester_phone = data.get("requester_phone", "").strip()
-    units_required = data.get("units_required", "").strip()
-    emergency_reason = data.get("emergency_reason", "").strip()
-
-    if not all([
-        patient_name,
-        patient_age,
-        patient_gender,
-        doctor_name,
-        units_required,
-        emergency_reason
-    ]):
+    # Validate optional department
+    if len(department) > 100:
         return jsonify({
-            "message": "Please provide all required patient and emergency details"
+            "message": "Department cannot exceed 100 characters"
         }), 400
 
-    try:
-        patient_age = int(patient_age)
-        units_required = int(units_required)
-
-        if not 0 <= patient_age <= 120 or units_required <= 0:
-            raise ValueError()
-
-    except ValueError:
+    # Validate optional requester details
+    if len(requester_name) > 100:
         return jsonify({
-            "message": "Enter a valid patient age and positive units required"
+            "message": "Requester name cannot exceed 100 characters"
         }), 400
 
-    if not prescription_file:
+    if len(requester_designation) > 100:
+        return jsonify({
+            "message": "Requester designation cannot exceed 100 characters"
+        }), 400
+
+    if requester_phone and not re.fullmatch(
+        r"(?:\+91[\s-]?)?[6-9]\d{9}",
+        requester_phone
+    ):
+        return jsonify({
+            "message": "Enter a valid Indian mobile number"
+        }), 400
+
+    # Validate prescription
+    if not prescription_file or not prescription_file.filename:
         return jsonify({
             "message": "Doctor prescription is required"
         }), 400
@@ -143,6 +199,7 @@ def create_emergency():
         return jsonify({"message": str(error)}), 400
 
     hospital_id = g.current_user["user_id"]
+
 
     conn = None
     cursor = None

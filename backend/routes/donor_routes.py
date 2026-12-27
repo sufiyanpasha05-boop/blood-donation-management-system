@@ -1,9 +1,20 @@
-
 import os
 import uuid
+import re
+import math
 from datetime import date
-from flask import current_app
-from flask import Blueprint, request, jsonify, g, send_from_directory
+from io import BytesIO
+
+from flask import (
+    current_app,
+    Blueprint,
+    request,
+    jsonify,
+    g,
+    send_from_directory,
+    send_file
+)
+
 from werkzeug.utils import secure_filename
 from mysql.connector import IntegrityError
 
@@ -11,10 +22,8 @@ from db import get_db_connection
 from utils.auth import role_required
 from services.document_service import prepare_document, retrieve_document
 from utils.document_access import can_access_donor
-from io import BytesIO
-from flask import send_file
-from services.document_service import retrieve_document
 from utils.document_token import create_resubmission_token
+
 from services.donor_email_service import (
     send_donor_approval_email,
     send_donor_rejection_email
@@ -35,92 +44,148 @@ BLOOD_GROUPS = {
 }
 
 
+ALLOWED_DOCUMENT_TYPES = {
+    "Aadhaar",
+    "Driving Licence",
+    "PAN Card"
+}
+
+ALLOWED_GENDERS = {
+    "Male",
+    "Female",
+    "Other"
+}
+
+
+def validate_donor_input(data):
+    name = data.get("name", "").strip()
+    age_value = data.get("age", "").strip()
+    gender = data.get("gender", "").strip()
+    blood_group = data.get("blood_group", "").strip().upper()
+    phone = data.get("phone", "").strip()
+    email = data.get("email", "").strip()
+    address = data.get("address", "").strip()
+    latitude_value = data.get("latitude", "").strip()
+    longitude_value = data.get("longitude", "").strip()
+    document_type = data.get("document_type", "").strip()
+    last_donation = data.get("last_donation_date", "").strip() or None
+
+    if not name or len(name) < 2 or len(name) > 100:
+        raise ValueError("Name must contain 2 to 100 characters")
+
+    if not re.fullmatch(r"[A-Za-z][A-Za-z .'-]*", name):
+        raise ValueError("Name contains invalid characters")
+
+    try:
+        age = int(age_value)
+    except (ValueError, TypeError):
+        raise ValueError("Please enter a valid age")
+
+    if not 18 <= age <= 65:
+        raise ValueError("Age must be between 18 and 65")
+
+    if gender and gender not in ALLOWED_GENDERS:
+        raise ValueError("Please select a valid gender")
+
+    if blood_group not in BLOOD_GROUPS:
+        raise ValueError("Please select a valid blood group")
+
+    if not re.fullmatch(r"(?:\+91[\s-]?)?[6-9]\d{9}", phone):
+        raise ValueError("Enter a valid 10-digit Indian mobile number")
+
+    # Email is mandatory
+    if not email:
+        raise ValueError("Email address is required")
+
+    if len(email) > 254 or not re.fullmatch(
+        r"[^@\s]+@[^@\s]+\.[^@\s]+", email
+    ):
+        raise ValueError("Enter a valid email address")
+
+    if len(address) < 5 or len(address) > 300:
+        raise ValueError("Address must contain 5 to 300 characters")
+
+    try:
+        latitude = float(latitude_value)
+        longitude = float(longitude_value)
+    except (ValueError, TypeError):
+        raise ValueError("Enter valid location coordinates")
+    
+    if not math.isfinite(latitude) or not math.isfinite(longitude):
+        raise ValueError("Invalid location coordinates")
+
+    if not -90 <= latitude <= 90:
+        raise ValueError("Latitude must be between -90 and 90")
+
+    if not -180 <= longitude <= 180:
+        raise ValueError("Longitude must be between -180 and 180")
+
+    if document_type not in ALLOWED_DOCUMENT_TYPES:
+        raise ValueError("Please select a valid identity document type")
+
+    if last_donation:
+        try:
+            donation_date = date.fromisoformat(last_donation)
+        except ValueError:
+            raise ValueError("Enter a valid last donation date")
+
+        if donation_date > date.today():
+            raise ValueError("Last donation date cannot be in the future")
+
+    return {
+        "name": name,
+        "age": age,
+        "gender": gender or None,
+        "blood_group": blood_group,
+        "phone": phone,
+        "email": email,
+        "address": address,
+        "latitude": latitude,
+        "longitude": longitude,
+        "document_type": document_type,
+        "last_donation_date": last_donation
+    }
+
+
 
 
 @donor_bp.route("/register", methods=["POST"])
 def register_donor():
+
     data = request.form
 
     blood_file = request.files.get("blood_group_document")
     identity_file = request.files.get("identity_document")
 
-    required = [
-        "name", "age", "blood_group", "phone",
-        "address", "latitude", "longitude", "document_type"
-    ]
-
-    if any(not data.get(field, "").strip() for field in required):
-        return jsonify({
-            "status": "error",
-            "message": "Required fields are missing"
-        }), 400
-
-    if not blood_file or not identity_file:
-        return jsonify({
-            "status": "error",
-            "message": "Both blood group and identity documents are required"
-        }), 400
-
-    document_type = data["document_type"].strip()
-
-    allowed_documents = {
-        "Aadhaar",
-        "Driving Licence",
-        "PAN Card"
-    }
-
-    if document_type not in allowed_documents:
-        return jsonify({
-            "status": "error",
-            "message": "Invalid identity document type"
-        }), 400
-
-    conn = None
-    cursor = None
-
+    # Validate all form fields and documents
     try:
-        age = int(data["age"])
-        latitude = float(data["latitude"])
-        longitude = float(data["longitude"])
-        blood_group = data["blood_group"].upper().strip()
+        validated = validate_donor_input(data)
 
-        if not 18 <= age <= 65:
-            raise ValueError("Age must be between 18 and 65")
+        if not blood_file or not identity_file:
+            raise ValueError(
+                "Both blood group and identity documents are required"
+            )
 
-        if not -90 <= latitude <= 90:
-            raise ValueError("Invalid latitude")
-
-        if not -180 <= longitude <= 180:
-            raise ValueError("Invalid longitude")
-
-        if blood_group not in BLOOD_GROUPS:
-            raise ValueError("Invalid blood group")
-
-        last_donation = data.get("last_donation_date") or None
-
-        if last_donation:
-            donation_date = date.fromisoformat(last_donation)
-            if donation_date > date.today():
-                raise ValueError("Donation date cannot be in the future")
-
-        # Encrypt and validate both uploaded documents
         prepared_blood = prepare_document(blood_file)
         prepared_identity = prepare_document(identity_file)
 
-    except (ValueError, TypeError) as error:
+    except ValueError as error:
         return jsonify({
             "status": "error",
             "message": str(error)
         }), 400
 
     except Exception:
-        import traceback
-        traceback.print_exc()
-        print("DOCUMENT PROCESSING ERROR:", repr(error))
+        current_app.logger.exception(
+            "Donor registration document processing failed"
+        )
         return jsonify({
             "status": "error",
             "message": "Unable to process uploaded documents"
         }), 400
+
+    conn = None
+    cursor = None
 
     try:
         conn = get_db_connection()
@@ -131,9 +196,15 @@ def register_donor():
         # Create donor record
         cursor.execute("""
             INSERT INTO donor (
-                name, age, gender, blood_group,
-                phone, email, address,
-                latitude, longitude,
+                name,
+                age,
+                gender,
+                blood_group,
+                phone,
+                email,
+                address,
+                latitude,
+                longitude,
                 registration_source,
                 supporting_document,
                 document_type,
@@ -147,32 +218,38 @@ def register_donor():
                 %s, %s, %s, %s, %s
             )
         """, (
-            data["name"].strip(),
-            age,
-            data.get("gender") or None,
-            blood_group,
-            data["phone"].strip(),
-            data.get("email", "").strip() or None,
-            data["address"].strip(),
-            latitude,
-            longitude,
+            validated["name"],
+            validated["age"],
+            validated["gender"],
+            validated["blood_group"],
+            validated["phone"],
+            validated["email"],
+            validated["address"],
+            validated["latitude"],
+            validated["longitude"],
             "Individual",
             None,
-            document_type,
+            validated["document_type"],
             "Pending",
             "Unavailable",
-            last_donation
+            validated["last_donation_date"]
         ))
 
         donor_id = cursor.lastrowid
 
         # Save both documents independently
         documents = [
-            ("Blood Group", "Blood Group Certificate", prepared_blood),
-            ("Identity", document_type, prepared_identity)
+            (
+                "Blood Group",
+                "Blood Group Certificate",
+                prepared_blood
+            ),
+            (
+                "Identity",
+                validated["document_type"],
+                prepared_identity
+            )
         ]
-
-        saved_document_ids = []
 
         for category, doc_type, prepared in documents:
 
@@ -204,9 +281,8 @@ def register_donor():
             ))
 
             document_id = cursor.lastrowid
-            saved_document_ids.append(document_id)
 
-            # Record separate audit entry for each document
+            # Audit log
             cursor.execute("""
                 INSERT INTO document_audit_logs (
                     document_category,
@@ -232,7 +308,10 @@ def register_donor():
 
         return jsonify({
             "status": "success",
-            "message": "Registration submitted. Both documents are awaiting admin verification.",
+            "message": (
+                "Registration submitted. Both documents "
+                "are awaiting admin verification."
+            ),
             "donor_id": donor_id,
             "verification_status": "Pending",
             "documents": {
@@ -241,16 +320,17 @@ def register_donor():
             }
         }), 201
 
-    except Exception as error:
-        import traceback
-        traceback.print_exc()
-
+    except Exception:
         if conn:
             conn.rollback()
 
+        current_app.logger.exception(
+            "Donor registration database operation failed"
+        )
+
         return jsonify({
             "status": "error",
-            "message": str(error)
+            "message": "Unable to complete donor registration"
         }), 500
 
     finally:
@@ -665,6 +745,7 @@ def verify_donor(donor_id):
     }), 200
 
 
+
 @donor_bp.route("/register-organization", methods=["POST"])
 @role_required("hospital", "blood_bank")
 def register_organization_donor():
@@ -674,72 +755,28 @@ def register_organization_donor():
     blood_file = request.files.get("blood_group_document")
     identity_file = request.files.get("identity_document")
 
-    required = [
-        "name", "age", "blood_group", "phone",
-        "address", "latitude", "longitude", "document_type"
-    ]
-
-    if any(not data.get(field, "").strip() for field in required):
-        return jsonify({
-            "status": "error",
-            "message": "Required fields are missing"
-        }), 400
-
-    if not blood_file or not identity_file:
-        return jsonify({
-            "status": "error",
-            "message": "Both documents are required"
-        }), 400
-
-    document_type = data["document_type"].strip()
-
-    allowed_documents = {
-        "Aadhaar",
-        "Driving Licence",
-        "PAN Card"
-    }
-
-    if document_type not in allowed_documents:
-        return jsonify({
-            "status": "error",
-            "message": "Invalid identity document type"
-        }), 400
-
+    # Validate fields and documents
     try:
-        age = int(data["age"])
-        latitude = float(data["latitude"])
-        longitude = float(data["longitude"])
-        blood_group = data["blood_group"].upper().strip()
+        validated = validate_donor_input(data)
 
-        if not 18 <= age <= 65:
-            raise ValueError("Age must be between 18 and 65")
-
-        if not -90 <= latitude <= 90:
-            raise ValueError("Invalid latitude")
-
-        if not -180 <= longitude <= 180:
-            raise ValueError("Invalid longitude")
-
-        if blood_group not in BLOOD_GROUPS:
-            raise ValueError("Invalid blood group")
-
-        last_donation = data.get("last_donation_date") or None
-
-        if last_donation:
-            donation_date = date.fromisoformat(last_donation)
-            if donation_date > date.today():
-                raise ValueError("Donation date cannot be in the future")
+        if not blood_file or not identity_file:
+            raise ValueError(
+                "Both blood group and identity documents are required"
+            )
 
         prepared_blood = prepare_document(blood_file)
         prepared_identity = prepare_document(identity_file)
 
-    except (ValueError, TypeError) as error:
+    except ValueError as error:
         return jsonify({
             "status": "error",
             "message": str(error)
         }), 400
 
     except Exception:
+        current_app.logger.exception(
+            "Organization donor document processing failed"
+        )
         return jsonify({
             "status": "error",
             "message": "Unable to process uploaded documents"
@@ -761,7 +798,10 @@ def register_organization_donor():
 
         # Confirm that the organization is verified
         table = "hospital" if role == "hospital" else "blood_bank"
-        id_column = "hospital_id" if role == "hospital" else "blood_bank_id"
+        id_column = (
+            "hospital_id" if role == "hospital"
+            else "blood_bank_id"
+        )
 
         cursor.execute(
             f"""
@@ -776,6 +816,7 @@ def register_organization_donor():
 
         if not organization or organization[0] != "Verified":
             conn.rollback()
+
             return jsonify({
                 "status": "error",
                 "message": "Organization is not verified"
@@ -784,9 +825,15 @@ def register_organization_donor():
         # Create donor record
         cursor.execute("""
             INSERT INTO donor (
-                name, age, gender, blood_group,
-                phone, email, address,
-                latitude, longitude,
+                name,
+                age,
+                gender,
+                blood_group,
+                phone,
+                email,
+                address,
+                latitude,
+                longitude,
                 registration_source,
                 registered_by_id,
                 supporting_document,
@@ -801,33 +848,39 @@ def register_organization_donor():
                 %s, %s, %s, %s
             )
         """, (
-            data["name"].strip(),
-            age,
-            data.get("gender") or None,
-            blood_group,
-            data["phone"].strip(),
-            data.get("email", "").strip() or None,
-            data["address"].strip(),
-            latitude,
-            longitude,
+            validated["name"],
+            validated["age"],
+            validated["gender"],
+            validated["blood_group"],
+            validated["phone"],
+            validated["email"],
+            validated["address"],
+            validated["latitude"],
+            validated["longitude"],
             source,
             registered_by_id,
             None,
-            document_type,
+            validated["document_type"],
             "Pending",
             "Unavailable",
-            last_donation
+            validated["last_donation_date"]
         ))
 
         donor_id = cursor.lastrowid
 
         # Save both documents independently
         documents = [
-            ("Blood Group", "Blood Group Certificate", prepared_blood),
-            ("Identity", document_type, prepared_identity)
+            (
+                "Blood Group",
+                "Blood Group Certificate",
+                prepared_blood
+            ),
+            (
+                "Identity",
+                validated["document_type"],
+                prepared_identity
+            )
         ]
-
-        saved_document_ids = []
 
         for category, doc_type, prepared in documents:
 
@@ -859,9 +912,8 @@ def register_organization_donor():
             ))
 
             document_id = cursor.lastrowid
-            saved_document_ids.append(document_id)
 
-            # Record upload audit
+            # Audit log
             cursor.execute("""
                 INSERT INTO document_audit_logs (
                     document_category,
@@ -888,7 +940,10 @@ def register_organization_donor():
 
         return jsonify({
             "status": "success",
-            "message": "Donor registered. Both documents are awaiting admin verification.",
+            "message": (
+                "Donor registered. Both documents "
+                "are awaiting verification."
+            ),
             "donor_id": donor_id,
             "registration_source": source,
             "verification_status": "Pending",
@@ -902,8 +957,9 @@ def register_organization_donor():
         if conn:
             conn.rollback()
 
-        import traceback
-        traceback.print_exc()
+        current_app.logger.exception(
+            "Organization donor registration failed"
+        )
 
         return jsonify({
             "status": "error",

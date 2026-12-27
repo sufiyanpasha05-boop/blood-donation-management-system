@@ -1,5 +1,4 @@
 
-import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   getHospitalRequests,
@@ -12,6 +11,7 @@ import {
 } from "../services/hospitalService";
 import { getSession } from "../services/auth";
 import DonorManagement from "../components/DonorManagement";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const bloodGroups = [
   "O+", "O-", "A+", "A-",
@@ -54,6 +54,8 @@ export default function HospitalDashboard() {
   const [matchedDonors, setMatchedDonors] = useState([]);
   const [loadingDonors, setLoadingDonors] = useState(false);
   const [updatingMatchId, setUpdatingMatchId] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
+  const formRef = useRef(null);
 
   const loadDashboard = useCallback(async () => {
     try {
@@ -100,6 +102,97 @@ export default function HospitalDashboard() {
     (item) => !item.is_read
   ).length;
 
+  const validateRequestForm = () => {
+    const errors = {};
+
+    const nameRegex = /^[A-Za-z\s.'-]{2,100}$/;
+    const phoneRegex = /^(?:\+91[\s-]?)?[6-9]\d{9}$/;
+
+    if (!bloodGroups.includes(bloodGroup)) {
+      errors.bloodGroup = "Please select a valid blood group.";
+    }
+
+    if (!urgencyLevels.includes(urgency)) {
+      errors.urgency = "Please select a valid urgency level.";
+    }
+
+    if (!nameRegex.test(patientName.trim())) {
+      errors.patientName = "Enter a valid patient name (2–100 characters).";
+    }
+
+    if (
+      patientAge === "" ||
+      !Number.isInteger(Number(patientAge)) ||
+      Number(patientAge) < 0 ||
+      Number(patientAge) > 120
+    ) {
+      errors.patientAge = "Enter a valid age between 0 and 120.";
+    }
+
+    if (!["Male", "Female", "Other"].includes(patientGender)) {
+      errors.patientGender = "Please select patient gender.";
+    }
+
+    if (!nameRegex.test(doctorName.trim())) {
+      errors.doctorName = "Enter a valid doctor name.";
+    }
+
+    if (
+      !Number.isInteger(Number(unitsRequired)) ||
+      Number(unitsRequired) < 1
+    ) {
+      errors.unitsRequired = "Units must be a positive whole number.";
+    }
+
+    if (emergencyReason.trim().length < 10) {
+      errors.emergencyReason = "Please provide at least 10 characters explaining the emergency.";
+    }
+
+    if (emergencyReason.trim().length > 1000) {
+      errors.emergencyReason = "Emergency reason cannot exceed 1000 characters.";
+    }
+
+    if (requesterPhone.trim() && !phoneRegex.test(requesterPhone.trim())) {
+      errors.requesterPhone = "Enter a valid Indian mobile number.";
+    }
+
+    if (prescription) {
+      const extension = prescription.name.split(".").pop().toLowerCase();
+      const allowedExtensions = ["pdf", "jpg", "jpeg", "png"];
+
+      if (!allowedExtensions.includes(extension)) {
+        errors.prescription = "Only PDF, JPG, JPEG and PNG files are allowed.";
+      } else if (prescription.size > 5 * 1024 * 1024) {
+        errors.prescription = "Prescription file must not exceed 5 MB.";
+      } else if (prescription.size === 0) {
+        errors.prescription = "The selected file is empty.";
+      } else if (
+        prescription.type &&
+        !["application/pdf", "image/jpeg", "image/png"].includes(prescription.type)
+      ) {
+        errors.prescription = "Invalid prescription file type.";
+      }
+    } else {
+      errors.prescription = "Doctor prescription is required.";
+    }
+
+    setFieldErrors(errors);
+
+    if (Object.keys(errors).length > 0) {
+      const firstField = Object.keys(errors)[0];
+      const element = formRef.current?.querySelector(
+        `[data-field="${firstField}"]`
+      );
+
+      element?.scrollIntoView({ behavior: "smooth", block: "center" });
+      element?.focus();
+
+      return false;
+    }
+
+    return true;
+  };
+
 
     const handleCreateRequest = async (e) => {
     e.preventDefault();
@@ -107,9 +200,10 @@ export default function HospitalDashboard() {
     setError("");
     setSuccess("");
 
-    if (!bloodGroup) {
-        setError("Please select a blood group.");
-        return;
+    setFieldErrors({});
+
+    if (!validateRequestForm()) {
+      return;
     }
 
     setSubmitting(true);
@@ -143,6 +237,7 @@ export default function HospitalDashboard() {
         `${result.matched_donors} donor(s) matched.`
         );
 
+        setFieldErrors({});
         setBloodGroup("");
         setUrgency("Normal");
         setDescription("");
@@ -642,7 +737,7 @@ const handleViewDonors = async (request) => {
                     >
                       <div className="card-body p-4">
 
-                      <form onSubmit={handleCreateRequest}>
+                      <form ref={formRef} onSubmit={handleCreateRequest} noValidate>
                         {/* Blood Group */}
                         <div className="mb-3">
                           <label className="form-label fw-semibold">
@@ -650,11 +745,16 @@ const handleViewDonors = async (request) => {
                           </label>
 
                           <select
-                            className="form-select"
+                            className={`form-select ${fieldErrors.bloodGroup ? "is-invalid" : ""}`}
+                            data-field="bloodGroup"
                             value={bloodGroup}
                             onChange={(e) => setBloodGroup(e.target.value)}
-                            required
                           >
+                            {fieldErrors.bloodGroup && (
+                              <div className="text-danger small mt-1">
+                                {fieldErrors.bloodGroup}
+                              </div>
+                            )}
                             <option value="">Select blood group</option>
                             {bloodGroups.map((group) => (
                               <option key={group} value={group}>
@@ -671,11 +771,17 @@ const handleViewDonors = async (request) => {
                           </label>
 
                           <select
-                            className="form-select"
+                            className={`form-select ${fieldErrors.urgency ? "is-invalid" : ""}`}
+                            data-field="urgency"
                             value={urgency}
                             onChange={(e) => setUrgency(e.target.value)}
-                            required
                           >
+                            {fieldErrors.urgency && (
+                              <div className="text-danger small mt-1">
+                                {fieldErrors.urgency}
+                              </div>
+                            )}
+
                             {urgencyLevels.map((level) => (
                               <option key={level} value={level}>
                                 {level}
@@ -690,38 +796,55 @@ const handleViewDonors = async (request) => {
                         <div className="mb-3">
                           <label className="form-label">Patient Name *</label>
                           <input
-                            className="form-control"
+                            className={`form-control ${fieldErrors.patientName ? "is-invalid" : ""}`}
+                            data-field="patientName"
                             type="text"
                             placeholder="Enter patient name"
                             value={patientName}
                             onChange={(e) => setPatientName(e.target.value)}
-                            required
                           />
+
+                          {fieldErrors.patientName && (
+                            <div className="text-danger small mt-1">
+                              {fieldErrors.patientName}
+                            </div>
+                          )}
                         </div>
 
                         <div className="row">
                           <div className="col-md-6 mb-3">
                             <label className="form-label">Patient Age *</label>
                             <input
-                              className="form-control"
+                              className={`form-control ${fieldErrors.patientAge ? "is-invalid" : ""}`}
+                              data-field="patientAge"
                               type="number"
                               min="0"
                               max="120"
                               placeholder="Age"
                               value={patientAge}
                               onChange={(e) => setPatientAge(e.target.value)}
-                              required
                             />
+
+                            {fieldErrors.patientAge && (
+                              <div className="text-danger small mt-1">
+                                {fieldErrors.patientAge}
+                              </div>
+                            )}
                           </div>
 
                           <div className="col-md-6 mb-3">
                             <label className="form-label">Gender *</label>
                             <select
-                              className="form-select"
+                              className={`form-select ${fieldErrors.patientGender ? "is-invalid" : ""}`}
+                              data-field="patientGender"
                               value={patientGender}
                               onChange={(e) => setPatientGender(e.target.value)}
-                              required
                             >
+                              {fieldErrors.patientGender && (
+                                <div className="text-danger small mt-1">
+                                  {fieldErrors.patientGender}
+                                </div>
+                              )}
                               <option value="">Select Gender</option>
                               <option value="Male">Male</option>
                               <option value="Female">Female</option>
@@ -744,38 +867,54 @@ const handleViewDonors = async (request) => {
                         <div className="mb-3">
                           <label className="form-label">Doctor Name *</label>
                           <input
-                            className="form-control"
+                            className={`form-control ${fieldErrors.doctorName ? "is-invalid" : ""}`}
+                            data-field="doctorName"
                             type="text"
                             placeholder="Enter doctor name"
                             value={doctorName}
                             onChange={(e) => setDoctorName(e.target.value)}
-                            required
                           />
+                          {fieldErrors.doctorName && (
+                            <div className="text-danger small mt-1">
+                              {fieldErrors.doctorName}
+                            </div>
+                          )}
                         </div>
 
                         <div className="mb-3">
                           <label className="form-label">Units Required *</label>
                           <input
-                            className="form-control"
+                            className={`form-control ${fieldErrors.unitsRequired ? "is-invalid" : ""}`}
+                            data-field="unitsRequired"
                             type="number"
                             min="1"
+                            step="1"
                             placeholder="Number of units"
                             value={unitsRequired}
                             onChange={(e) => setUnitsRequired(e.target.value)}
-                            required
                           />
+                          {fieldErrors.unitsRequired && (
+                            <div className="text-danger small mt-1">
+                              {fieldErrors.unitsRequired}
+                            </div>
+                          )}
                         </div>
 
                         <div className="mb-4">
                           <label className="form-label">Emergency Reason *</label>
                           <textarea
-                            className="form-control"
+                            className={`form-control ${fieldErrors.emergencyReason ? "is-invalid" : ""}`}
+                            data-field="emergencyReason"
                             rows={3}
                             placeholder="Explain the emergency blood requirement"
                             value={emergencyReason}
                             onChange={(e) => setEmergencyReason(e.target.value)}
-                            required
                           />
+                          {fieldErrors.emergencyReason && (
+                            <div className="text-danger small mt-1">
+                              {fieldErrors.emergencyReason}
+                            </div>
+                          )}
                         </div>
 
                         {/* Requester Details */}
@@ -808,12 +947,18 @@ const handleViewDonors = async (request) => {
                         <div className="mb-4">
                           <label className="form-label">Requester Phone</label>
                           <input
-                            className="form-control"
+                            className={`form-control ${fieldErrors.requesterPhone ? "is-invalid" : ""}`}
+                            data-field="requesterPhone"
                             type="tel"
                             placeholder="Enter phone number"
                             value={requesterPhone}
                             onChange={(e) => setRequesterPhone(e.target.value)}
                           />
+                          {fieldErrors.requesterPhone && (
+                            <div className="text-danger small mt-1">
+                              {fieldErrors.requesterPhone}
+                            </div>
+                          )}
                         </div>
 
                         {/* Prescription */}
@@ -824,14 +969,17 @@ const handleViewDonors = async (request) => {
                             Upload Doctor Prescription (Required)
                           </label>
                           <input
-                            className="form-control"
+                            className={`form-control ${fieldErrors.prescription ? "is-invalid" : ""}`}
+                            data-field="prescription"
                             type="file"
                             accept=".pdf,.jpg,.jpeg,.png"
-                            onChange={(e) =>
-                              setPrescription(e.target.files[0] || null)
-                            }
-                            required
+                            onChange={(e) => setPrescription(e.target.files[0] || null)}
                           />
+                          {fieldErrors.prescription && (
+                            <div className="text-danger small mt-1">
+                              {fieldErrors.prescription}
+                            </div>
+                          )}
                           <small className="text-secondary">
                             PDF, JPG or PNG. Maximum size: 5 MB.
                           </small>
